@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>유기동물 소개팅</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css?v=15">
+</head>
+<body>
+    <header class="top">
+        <button class="logo" id="home" type="button" aria-label="처음으로">
+            <span class="mark"><i></i><i></i></span>유기동물 소개팅
+        </button>
+        <span class="badge-source" id="source"></span>
+    </header>
+    <main id="app"></main>
+    <div class="toast" id="toast" role="status"></div>
+
+    <!-- 웹 배포본은 config.public.js만 있고, 로컬에서는 config.js(Gemini 키 포함)가 덮어쓴다 -->
+    <script src="config.public.js?v=15"></script>
+    <script src="config.js?v=15"></script>
+    <script src="data/sample-animals.js?v=15"></script>
+    <script src="js/match.js?v=15"></script>
+    <script src="js/data.js?v=15"></script>
+    <script src="js/ai.js?v=15"></script>
+    <script src="js/places.js?v=15"></script>
+    <script src="js/app.js?v=15"></script>
+</body>
+</html>
