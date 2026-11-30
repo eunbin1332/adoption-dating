@@ -42,9 +42,33 @@ function checkIntro(pet, out) {
     return null;
 }
 
+// 로컬은 Gemini 키로 바로 묻고, 웹 배포본은 키를 가진 중계 서버(aiProxy)를 거친다
+function aiEnabled() {
+    var c = window.CONFIG || {};
+    return !!(c.geminiKey || c.aiProxy);
+}
+
+function askProxy(pet) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 26000); // 서버가 모델 3번 x 8초까지 시도
+    return fetch(window.CONFIG.aiProxy, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({ species: pet.species, kindName: pet.kindName, age: pet.age, kg: pet.kg, sex: pet.sex, specialMark: pet.specialMark })
+    }).then(function (res) {
+        clearTimeout(timer);
+        if (!res.ok) throw new Error('중계 서버 실패');
+        return res.json();
+    }).then(function (json) {
+        // 바로 물었을 때와 같은 모양으로 맞춘다
+        return { candidates: [{ content: { parts: [{ text: json.text }] } }] };
+    });
+}
+
 function aiIntro(pet) {
-    var key = window.CONFIG && window.CONFIG.geminiKey;
-    if (!key) return Promise.resolve(null);
+    if (!aiEnabled()) return Promise.resolve(null);
+    var key = window.CONFIG.geminiKey;
     var cacheKey = 'sogaeting.ai.' + pet.id;
     try {
         var cached = localStorage.getItem(cacheKey);
@@ -70,7 +94,7 @@ function aiIntro(pet) {
         }, function () { clearTimeout(timer); return ask(i + 1); });
     }
 
-    return ask(0)
+    return (key ? ask(0) : askProxy(pet))
         .then(function (json) {
             var out = JSON.parse(json.candidates[0].content.parts[0].text);
             var problem = checkIntro(pet, out);

@@ -16,5 +16,8 @@ window.CONFIG = {
     kakaoKey: 'b69006b29efa72f7ae324e24ea680ba7',
 
     // Google AI Studio의 Gemini API 키 (AI 자기소개 단계에서 사용). 브라우저에 그대로 보이니 로컬 시연용으로만 쓴다.
-    geminiKey: ''
+    geminiKey: '',
+
+    // AI 자기소개 중계 서버 (Cloudflare Workers, 코드는 worker/). Gemini 키는 서버에만 있다
+    aiProxy: 'https://adoption-dating-ai.eunbin1332.workers.dev'
 };

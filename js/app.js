@@ -371,7 +371,7 @@ function cardHtml(r) {
         '<div class="pills">' + ddayBadge + '<span class="pill">' + esc(pet.sex) + '</span>' +
         (r.km === null ? '' : '<span class="pill">' + r.km.toFixed(1) + 'km</span>') + '</div>' +
         '<blockquote><span id="intro-text">' + esc(introOf(pet)) + '</span><small id="intro-label">' +
-        (window.CONFIG && window.CONFIG.geminiKey ? 'AI가 소개를 쓰는 중…' : '공고 내용으로 만든 소개') + '</small></blockquote>' +
+        (aiEnabled() ? 'AI가 소개를 쓰는 중…' : '공고 내용으로 만든 소개') + '</small></blockquote>' +
         traitHtml(pet) +
         (r.match.good.length ? '<p class="fit-title good">잘 맞는 점</p><ul class="fit">' + r.match.good.map(function (g) { return '<li>' + esc(g) + '</li>'; }).join('') + '</ul>' : '') +
         (r.match.check.length ? '<p class="fit-title check">확인할 점</p><ul class="fit">' + r.match.check.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul>' : '') +
@@ -419,7 +419,7 @@ function renderDeck() {
 
 // AI 소개가 사실 검사를 통과하면 카드의 소개를 바꾸고, 실패하면 공고 내용으로 만든 소개를 그대로 둔다
 function fillAiIntro(pet) {
-    if (!(window.CONFIG && window.CONFIG.geminiKey)) return;
+    if (!aiEnabled()) return;
     aiIntro(pet).then(function (text) {
         var cur = state.ranked[state.index];
         var label = document.getElementById('intro-label');
