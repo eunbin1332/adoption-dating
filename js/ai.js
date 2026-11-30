@@ -4,7 +4,7 @@ var AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.8-flash'];
 
 // 보호소 공고에 자주 나오는 줄임말·전문 용어와 쉬운 뜻 (공고 원문 옆 괄호 설명, AI 쉬운 말 풀기에 함께 쓴다)
 var SHELTER_TERMS = [
-    ['동시입소', '함께 보호소에 들어옴'], ['입소', '보호소에 들어옴'], ['도포', '약을 바름'],
+    ['동시입소', '함께 보호소에 들어옴'], ['입소', '보호소에 들어옴'], ['진드기도포', '진드기 약을 바름'], ['도포', '약을 바름'],
     ['동물인수제', '키울 수 없게 된 보호자가 보호소에 맡기는 제도'], ['구충', '기생충 약을 먹임'],
     ['심장사상충', '모기로 옮는 심장 기생충'], ['슬개골탈구', '무릎뼈가 빠지는 병'], ['슬개골', '무릎뼈'],
     ['외이염', '귀 속 염증'], ['개선충', '피부에 사는 진드기 감염'], ['파보', '파보바이러스 장염(전염병)'],
@@ -18,7 +18,8 @@ var SHELTER_TERMS = [
     ['접종', '예방주사'], ['중성화', '새끼를 낳지 못하게 하는 수술'], ['TNR', '중성화 후 원래 살던 곳에 풀어 줌'],
     ['음성', '검사에서 병이 나오지 않음'], ['양성', '검사에서 병이 나옴'],
     // 실제 공고 1000건에서 더 찾은 말
-    ['전지', '앞다리'], ['모견', '어미 개'], ['모묘', '어미 고양이'], ['입질', '무는 행동'], ['단미', '꼬리를 짧게 자름'],
+    ['우전지', '오른쪽 앞다리'], ['좌전지', '왼쪽 앞다리'], ['우후지', '오른쪽 뒷다리'], ['좌후지', '왼쪽 뒷다리'],
+    ['올무', '동물을 잡는 올가미'], ['전지', '앞다리'], ['모견', '어미 개'], ['모묘', '어미 고양이'], ['입질', '무는 행동'], ['단미', '꼬리를 짧게 자름'],
     ['티엔알', '중성화 후 원래 살던 곳에 풀어 줌'], ['예후불능', '회복을 기대하기 어려움'], ['비강', '콧속'],
     ['우안', '오른쪽 눈'], ['좌안', '왼쪽 눈'], ['부종', '부어오름'], ['키트검사', '간이 진단 검사']
 ];
@@ -61,7 +62,9 @@ function aiPrompt(pet) {
         '성별: ' + pet.sex,
         '특징(공고 원문): ' + (pet.specialMark || '없음')
     ].join('\n');
-    var glossary = terms.length ? '\n줄임말 뜻: ' + terms.map(function (t) { return t.text + ' = ' + t.mean; }).join(', ') : '';
+    var glossary = terms.length ? '\n줄임말 뜻: ' + terms.map(function (t) {
+        return t.text + ' = ' + t.mean + (/두$/.test(t.text) ? '(이 아이 포함)' : '');
+    }).join(', ') : '';
     return '아래는 보호소 입양 공고 내용이야.\n' + facts + glossary + '\n\n' +
         '이 동물이 직접 말하는 것처럼 1인칭 반말로 2문장 자기소개를 써 줘.\n' +
         '규칙:\n' +
@@ -71,6 +74,7 @@ function aiPrompt(pet) {
         '4. 특징에 건강 문제가 있으면 숨기지 않고 그대로 말한다.\n' +
         '5. 귀엽게 꾸미되 과장하지 않는다.\n' +
         '6. 보호소 줄임말(입소, 도포, 2두 같은 말)은 그대로 옮기지 말고, 처음 보는 사람도 알 수 있게 쉬운 말로 풀어 쓴다. 관리번호 같은 기호는 쓰지 않는다.\n' +
+        '7. 특징의 항목들은 서로 따로 적힌 사실이다. "~해서", "~아서", "~때문에"처럼 원인과 결과로 잇지 않고 "~고", "~도"로 나열한다. 나쁜 예: "겁이 많아서 진드기 약을 발랐어". 좋은 예: "겁이 많아. 진드기 약도 발랐어".\n' +
         '응답은 JSON 하나만: {"intro": "자기소개", "evidence": ["특징 원문에서 그대로 옮긴 구절들"]}';
 }
 
@@ -91,6 +95,11 @@ function checkIntro(pet, out) {
     var health = HEALTH_WORDS.find(function (w) { return contains(intro, w) && !contains(markPlain, w); });
     if (health) return '공고에 없는 건강 정보: ' + health;
     var allowed = [String(pet.age), String(pet.kg), pet.age === 0 ? '1' : ''].concat(mark.match(/\d+(\.\d+)?/g) || []);
+    // "3두 동시 입소"는 이 아이를 빼면 친구 2마리라서 하나 적은 수도 허용한다
+    termsIn(mark).forEach(function (t) {
+        var n = /^(\d+)\s?두$/.exec(t.text);
+        if (n && +n[1] > 1) allowed.push(String(+n[1] - 1));
+    });
     var num = (intro.match(/\d+(\.\d+)?/g) || []).find(function (n) { return allowed.indexOf(n) < 0; });
     if (num) return '공고에 없는 숫자: ' + num;
     return null;
@@ -139,7 +148,7 @@ function aiIntro(pet) {
             signal: ctrl.signal,
             body: JSON.stringify({
                 contents: [{ parts: [{ text: aiPrompt(pet) }] }],
-                generationConfig: { responseMimeType: 'application/json', temperature: 0.4 }
+                generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
             })
         }).then(function (res) {
             clearTimeout(timer);

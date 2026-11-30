@@ -48,7 +48,7 @@ async function askGemini(prompt, key, why) {
                 signal: AbortSignal.timeout(WAIT_MS),
                 body: JSON.stringify({
                     contents: [{ parts: [{ text: prompt }] }],
-                    generationConfig: { responseMimeType: 'application/json', temperature: 0.4 }
+                    generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
                 })
             });
             if (!res.ok) { why.push(model + " " + res.status + " " + ((await res.text()).match(/"message": "([^"]{0,80})/) || [])[1]); continue; }

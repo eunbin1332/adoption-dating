@@ -109,11 +109,15 @@ assert.strictEqual(ai.checkIntro(byId.S004, { intro: '안녕, 난 10살 푸들�
 var parts = ai.explainParts('2두동시입소,진드기도포');
 assert.strictEqual(parts.map(function (p) { return p.text; }).join(''), '2두동시입소,진드기도포', '원문 글자는 그대로');
 assert.deepStrictEqual(parts.filter(function (p) { return p.mean; }).map(function (p) { return p.text + '=' + p.mean; }),
-    ['2두=2마리', '동시입소=함께 보호소에 들어옴', '도포=약을 바름']);
+    ['2두=2마리', '동시입소=함께 보호소에 들어옴', '진드기도포=진드기 약을 바름']);
 assert.deepStrictEqual(ai.explainParts('사람을 잘 따름'), [{ text: '사람을 잘 따름' }], '줄임말이 없으면 그대로');
 assert.deepStrictEqual(ai.explainParts('건전지'), [{ text: '건전지' }], '다른 낱말 속의 "전지"는 줄임말이 아님');
-assert.strictEqual(ai.explainParts('우전지 파행')[1].mean, '앞다리');
+assert.strictEqual(ai.explainParts('우전지 파행')[0].mean, '오른쪽 앞다리', '좌우가 붙은 말이 먼저');
+assert.strictEqual(ai.explainParts('전지 상처')[0].mean, '앞다리');
 assert.ok(ai.aiPrompt(m.normalizeAnimal({ desertionNo: 'R3', kindFullNm: '[개] 믹스견', specialMark: '2두동시입소,진드기도포' }, today)).indexOf('줄임말 뜻: 2두 = 2마리') >= 0, 'AI에 뜻을 같이 준다');
+var three = m.normalizeAnimal({ desertionNo: 'R5', kindFullNm: '[개] 믹스견', age: '2025(년생)', weight: '3(Kg)', specialMark: '3두동시입소,진드기도포' }, today);
+assert.strictEqual(ai.checkIntro(three, { intro: '난 1살이고 3kg인 믹스견이야. 친구 2마리와 같이 들어왔고 진드기 약도 발랐어.', evidence: [] }), null, '3두 = 나 + 친구 2마리');
+assert.ok(ai.checkIntro(three, { intro: '난 1살이고 3kg인 믹스견이야. 친구 5마리와 같이 들어왔어.', evidence: [] }).indexOf('숫자') >= 0);
 // 줄임말을 쉬운 말로 풀면(파행 → 다리를 절며) 건강 정보로 막지 않는다
 var limp = m.normalizeAnimal({ desertionNo: 'R4', kindFullNm: '[개] 믹스견', age: '2023(년생)', specialMark: '후지 파행' }, today);
 assert.strictEqual(ai.checkIntro(limp, { intro: '안녕, 난 믹스견이야. 뒷다리를 절며 걸어.', evidence: ['후지 파행'] }), null);
