@@ -22,8 +22,11 @@ var SHELTER_TERMS = [
     ['티엔알', '중성화 후 원래 살던 곳에 풀어 줌'], ['예후불능', '회복을 기대하기 어려움'], ['비강', '콧속'],
     ['우안', '오른쪽 눈'], ['좌안', '왼쪽 눈'], ['부종', '부어오름'], ['키트검사', '간이 진단 검사']
 ];
+// 다른 낱말 속에 들어 있는 경우는 빼고 찾는다 (예: 건전지의 "전지")
+var TERM_GUARD = { '전지': '(?<!건)' };
 var TERM_RE = new RegExp('(\\d+)\\s?두(?![부뇌])|' + SHELTER_TERMS.map(function (t) { return t[0]; })
-    .sort(function (a, b) { return b.length - a.length; }).join('|'), 'g');
+    .sort(function (a, b) { return b.length - a.length; })
+    .map(function (w) { return (TERM_GUARD[w] || '') + w; }).join('|'), 'g');
 
 // 글을 [{text, mean}] 조각으로 나눈다. 줄임말 조각에만 mean(쉬운 뜻)이 붙는다. "2두"는 "2마리"
 function explainParts(text) {

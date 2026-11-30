@@ -111,6 +111,8 @@ assert.strictEqual(parts.map(function (p) { return p.text; }).join(''), '2두동
 assert.deepStrictEqual(parts.filter(function (p) { return p.mean; }).map(function (p) { return p.text + '=' + p.mean; }),
     ['2두=2마리', '동시입소=함께 보호소에 들어옴', '도포=약을 바름']);
 assert.deepStrictEqual(ai.explainParts('사람을 잘 따름'), [{ text: '사람을 잘 따름' }], '줄임말이 없으면 그대로');
+assert.deepStrictEqual(ai.explainParts('건전지'), [{ text: '건전지' }], '다른 낱말 속의 "전지"는 줄임말이 아님');
+assert.strictEqual(ai.explainParts('우전지 파행')[1].mean, '앞다리');
 assert.ok(ai.aiPrompt(m.normalizeAnimal({ desertionNo: 'R3', kindFullNm: '[개] 믹스견', specialMark: '2두동시입소,진드기도포' }, today)).indexOf('줄임말 뜻: 2두 = 2마리') >= 0, 'AI에 뜻을 같이 준다');
 // 줄임말을 쉬운 말로 풀면(파행 → 다리를 절며) 건강 정보로 막지 않는다
 var limp = m.normalizeAnimal({ desertionNo: 'R4', kindFullNm: '[개] 믹스견', age: '2023(년생)', specialMark: '후지 파행' }, today);
