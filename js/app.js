@@ -369,14 +369,17 @@ function originalHtml(pet) {
 // 매칭 점수와 항목별 기준: 설문 답과 공고 내용을 비교한 점수라는 것을 함께 밝힌다 (성공 확률이 아님)
 function matchScoreHtml(m) {
     var word = m.score >= 80 ? '잘 맞아요' : (m.score >= 60 ? '괜찮아요' : '확인할 점이 많아요');
-    var rows = m.parts.map(function (p) {
+    // 배점이 큰 항목부터 보여 준다 (같은 배점은 원래 순서)
+    var rows = m.parts.map(function (p, i) { return { p: p, i: i }; })
+        .sort(function (a, b) { return b.p.max - a.p.max || a.i - b.i; })
+        .map(function (x) { return x.p; }).map(function (p) {
         return '<tr><th>' + esc(p.label) + '</th><td class="pts"><b>' + p.got + '</b> / ' + p.max + '</td>' +
             '<td><span class="bar"><i style="width:' + Math.round(p.got / p.max * 100) + '%"></i></span><small>' + esc(p.why) + '</small></td></tr>';
     }).join('');
     return '<div class="match-score">' +
         '<p class="match-total">매칭 점수 <b>' + m.score + '</b>점 <span>/ 100 · ' + word + '</span></p>' +
         '<details class="criteria"><summary>기준 보기</summary><table>' + rows + '</table>' +
-        '<p class="q-desc">내 설문 답과 이 아이의 공고 내용을 항목마다 비교한 점수예요. 배점은 파양 이유 조사(행동 문제, 이사·주거, 기존 동물과 안 맞음)를 근거로 정했고, 입양 성공 확률은 아니에요.</p>' +
+        '<p class="q-desc">내 설문 답과 이 아이의 공고 내용을 항목마다 비교한 점수예요. 배점은 입양된 개가 보호소로 돌아온 이유(행동 문제 36%, 기존 동물과 안 맞음 18%, 기대와 다름 10% 등)의 비율을 따랐어요. 비용·알레르기·이사는 준비 확인에서 따로 봐요. 입양 성공 확률은 아니에요.</p>' +
         '</details></div>';
 }
 

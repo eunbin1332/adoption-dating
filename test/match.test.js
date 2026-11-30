@@ -49,6 +49,16 @@ assert.strictEqual(big.parts.reduce(function (s, p) { return s + p.got; }, 0), b
 assert.strictEqual(big.parts.reduce(function (s, p) { return s + p.max; }, 0), 100);
 assert.deepStrictEqual(Object.keys(bigParts), ['활동량', '집 형태', '외출 시간', '키운 경험', '다른 동물', '원하는 상대']);
 assert.strictEqual(bigParts['집 형태'], 0, '원룸 + 대형견은 집 점수 0');
+// 배점은 반환 이유 비율(Powell 2021)을 따른다: 활동량 30, 다른 동물 25, 외출 20, 경험 15, 집 5, 선호 5
+var maxes = {};
+big.parts.forEach(function (p) { maxes[p.label] = p.max; });
+assert.deepStrictEqual(maxes, { '활동량': 30, '집 형태': 5, '외출 시간': 20, '키운 경험': 15, '다른 동물': 25, '원하는 상대': 5 });
+// 개를 키우는 사람에게 "다른 개와 잘 지냄"이 확인된 아이는 모르는 아이보다 15점 높다
+var dogOwner = Object.assign({}, user, { otherPet: '개' });
+var friendly = m.normalizeAnimal({ desertionNo: 'R6', kindFullNm: '[개] 믹스견', age: '2022(년생)', weight: '8(Kg)', specialMark: '다른 개와 잘 지냄' }, today);
+var unknown = m.normalizeAnimal({ desertionNo: 'R7', kindFullNm: '[개] 믹스견', age: '2022(년생)', weight: '8(Kg)', specialMark: '' }, today);
+var otherOf = function (r) { return r.parts.find(function (p) { return p.label === '다른 동물'; }).got; };
+assert.strictEqual(otherOf(m.matchPet(dogOwner, friendly)) - otherOf(m.matchPet(dogOwner, unknown)), 15);
 pets.forEach(function (p) {
     var mm = m.matchPet(user, p);
     assert.strictEqual(mm.parts.reduce(function (s, x) { return s + x.got; }, 0), mm.score, p.id + ' 항목 합 = 총점');

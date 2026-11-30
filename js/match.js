@@ -208,7 +208,10 @@ function distanceKm(a, b) {
 }
 
 // 매칭 점수: 사용자의 설문 답과 동물의 공고 정보를 항목마다 비교한다 (100점).
-// 배점 근거: 파양·반환 이유(행동 문제 → 활동량·외출 시간, 이사·주거 → 집, 기존 동물과 안 맞음 → 다른 동물).
+// 배점 근거: 미국 보호소 입양견 반환 1,627건(Powell 외, Scientific Reports 2021) 중 "사람과 동물의 궁합" 이유의 비율.
+//   행동 문제 36.1% + 시간 부족 4.2% → 활동량 30 + 외출 시간 20, 기존 동물과 안 맞음 18.3% → 다른 동물 25,
+//   기대와 다름 7.4% + 책임이 너무 큼 3.0% → 키운 경험 15, 집·마당 부족 1.8% + 너무 큼 0.9% → 집 형태 5, 선호 5.
+//   비용·알레르기·이사·집주인 문제는 동물과 상관없는 사람 쪽 이유라 준비 확인(READY_ITEMS)에서 본다.
 // parts에는 항목마다 받은 점수, 만점, 한 줄 이유를 담아 카드의 "기준 보기"에 그대로 보여 준다.
 function matchPet(user, pet) {
     var good = [], check = [], parts = [];
@@ -226,39 +229,39 @@ function matchPet(user, pet) {
         else { part('활동량', 30, 0, '활발한 아이라 산책이 많이 부족해요' + note); check.push('산책을 많이 해야 하는 아이예요' + note); }
     }
 
-    // 집 환경 (25)
-    var houseTable = { '원룸': { '소형': 25, '중형': 12, '대형': 0 }, '아파트': { '소형': 25, '중형': 20, '대형': 10 }, '마당': { '소형': 25, '중형': 25, '대형': 25 } };
-    var house = pet.species === '고양이' ? 25 : houseTable[user.house][pet.size];
-    part('집 형태', 25, house, user.house + ' · ' + petWord);
-    if (house >= 20) good.push(user.house + '에 맞는 ' + petWord);
+    // 집 형태 (5): 반환 이유 중 집·마당 부족과 "너무 큼"은 2.7%뿐이라 작게 둔다
+    var houseTable = { '원룸': { '소형': 5, '중형': 2, '대형': 0 }, '아파트': { '소형': 5, '중형': 4, '대형': 2 }, '마당': { '소형': 5, '중형': 5, '대형': 5 } };
+    var house = pet.species === '고양이' ? 5 : houseTable[user.house][pet.size];
+    part('집 형태', 5, house, user.house + ' · ' + petWord);
+    if (house >= 4) good.push(user.house + '에 맞는 ' + petWord);
     else check.push(user.house + '에는 큰 편인 ' + petWord);
 
-    // 함께 있는 시간 (25)
+    // 함께 있는 시간 (20)
     var away = user.awayHours, time, timeWhy;
     if (hasTag(pet, '혼자 있기 힘들어함') && away > 4) { time = 0; timeWhy = '혼자 있기 힘들어하는 아이 · 외출 ' + away + '시간'; check.push('혼자 있기 힘들어해요 · 외출 ' + away + '시간'); }
-    else if (away <= 4) { time = 25; timeWhy = '외출 ' + away + '시간이라 함께 있는 시간이 넉넉해요'; good.push('집에 있는 시간이 넉넉해요'); }
-    else if (pet.stage === '어린') { time = away <= 8 ? 5 : 0; timeWhy = '어린 아이 · 외출 ' + away + '시간'; check.push('어린 아이는 ' + away + '시간 혼자 있기 힘들어요'); }
-    else if (pet.species === '고양이') { time = away <= 8 ? 22 : 15; timeWhy = '고양이 · 외출 ' + away + '시간'; if (away > 8) check.push('외출이 길어요 · 외출 ' + away + '시간'); }
-    else if (away <= 8) { time = 18; timeWhy = '외출 ' + away + '시간'; }
-    else { time = 8; timeWhy = '외출 ' + away + '시간으로 혼자 있는 시간이 길어요'; check.push('외출이 길어 혼자 있는 시간이 많아요'); }
-    part('외출 시간', 25, time, timeWhy);
+    else if (away <= 4) { time = 20; timeWhy = '외출 ' + away + '시간이라 함께 있는 시간이 넉넉해요'; good.push('집에 있는 시간이 넉넉해요'); }
+    else if (pet.stage === '어린') { time = away <= 8 ? 4 : 0; timeWhy = '어린 아이 · 외출 ' + away + '시간'; check.push('어린 아이는 ' + away + '시간 혼자 있기 힘들어요'); }
+    else if (pet.species === '고양이') { time = away <= 8 ? 18 : 12; timeWhy = '고양이 · 외출 ' + away + '시간'; if (away > 8) check.push('외출이 길어요 · 외출 ' + away + '시간'); }
+    else if (away <= 8) { time = 14; timeWhy = '외출 ' + away + '시간'; }
+    else { time = 6; timeWhy = '외출 ' + away + '시간으로 혼자 있는 시간이 길어요'; check.push('외출이 길어 혼자 있는 시간이 많아요'); }
+    part('외출 시간', 20, time, timeWhy);
 
-    // 경험 (10)
+    // 경험 (15): 기대와 다름·책임이 너무 큼
     if (pet.healthText) check.push('건강: ' + pet.healthText + ' (공고 원문)');
     if (user.firstTime && (pet.energy === 2 || pet.healthText)) {
-        part('키운 경험', 10, 3, '처음 키우는데 ' + (pet.healthText ? '건강 관리가 필요한 아이' : '활발한 아이'));
+        part('키운 경험', 15, 5, '처음 키우는데 ' + (pet.healthText ? '건강 관리가 필요한 아이' : '활발한 아이'));
         check.push('처음 키우기엔 손이 많이 갈 수 있어요');
     } else {
-        part('키운 경험', 10, 10, user.firstTime ? '처음 키워도 무난해요' : '키워 본 경험이 있어요');
+        part('키운 경험', 15, 15, user.firstTime ? '처음 키워도 무난해요' : '키워 본 경험이 있어요');
         if (user.firstTime && pet.energy !== null) good.push('처음 키우는 분께도 무난해요');
     }
 
-    // 이미 키우는 동물 (5)
-    if (user.otherPet === '없음') part('다른 동물', 5, 5, '키우는 동물이 없어요');
+    // 이미 키우는 동물 (25): 반환 이유 2위 "기존 동물과 안 맞음" 18.3%. 키우는 동물이 없으면 만점
+    if (user.otherPet === '없음') part('다른 동물', 25, 25, '키우는 동물이 없어요');
     else {
         var friendTag = user.otherPet === '개' ? '다른 개와 잘 지냄' : '고양이와 잘 지냄';
-        if (hasTag(pet, friendTag)) { part('다른 동물', 5, 5, '공고에 "' + friendTag + '"'); good.push(friendTag); }
-        else { part('다른 동물', 5, 2, user.otherPet + '와 지내는지 공고에 없어요'); check.push(user.otherPet + '와 지내는지 확인 필요'); }
+        if (hasTag(pet, friendTag)) { part('다른 동물', 25, 25, '공고에 "' + friendTag + '"'); good.push(friendTag); }
+        else { part('다른 동물', 25, 10, user.otherPet + '와 지내는지 공고에 없어요'); check.push(user.otherPet + '와 지내는지 확인 필요'); }
     }
 
     // 선호 (5). 크기는 여러 개 고를 수 있다.
