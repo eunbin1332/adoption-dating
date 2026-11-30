@@ -2,7 +2,50 @@
 // 빠른 모델을 먼저 쓰고, 혼잡(503) 등으로 실패하면 다음 모델로 넘어간다
 var AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.8-flash'];
 
+// 보호소 공고에 자주 나오는 줄임말·전문 용어와 쉬운 뜻 (공고 원문 옆 괄호 설명, AI 쉬운 말 풀기에 함께 쓴다)
+var SHELTER_TERMS = [
+    ['동시입소', '함께 보호소에 들어옴'], ['입소', '보호소에 들어옴'], ['도포', '약을 바름'],
+    ['동물인수제', '키울 수 없게 된 보호자가 보호소에 맡기는 제도'], ['구충', '기생충 약을 먹임'],
+    ['심장사상충', '모기로 옮는 심장 기생충'], ['슬개골탈구', '무릎뼈가 빠지는 병'], ['슬개골', '무릎뼈'],
+    ['외이염', '귀 속 염증'], ['개선충', '피부에 사는 진드기 감염'], ['파보', '파보바이러스 장염(전염병)'],
+    ['디스템퍼', '개 홍역(전염병)'], ['범백', '고양이 범백혈구감소증(전염병)'], ['허피스', '고양이 감기 바이러스'],
+    ['칼리시', '고양이 바이러스 감염'], ['교상', '물린 상처'], ['파행', '다리를 절며 걸음'],
+    ['기립불가', '혼자 일어서지 못함'], ['후지', '뒷다리'], ['사시', '두 눈이 다른 곳을 봄'], ['안구', '눈'],
+    ['백내장', '눈이 뿌옇게 흐려지는 병'], ['치석', '이에 붙은 단단한 때'], ['피모', '털과 피부'],
+    ['신생자견', '갓 태어난 강아지'], ['자견', '새끼 강아지'], ['자묘', '새끼 고양이'], ['성견', '다 자란 개'],
+    ['성묘', '다 자란 고양이'], ['노견', '나이 많은 개'], ['노묘', '나이 많은 고양이'], ['견사', '개 우리'],
+    ['포획', '붙잡아 구조함'], ['배회', '떠돌아다님'], ['내장칩', '몸속 동물등록 칩'], ['마이크로칩', '몸속 동물등록 칩'],
+    ['접종', '예방주사'], ['중성화', '새끼를 낳지 못하게 하는 수술'], ['TNR', '중성화 후 원래 살던 곳에 풀어 줌'],
+    ['음성', '검사에서 병이 나오지 않음'], ['양성', '검사에서 병이 나옴']
+];
+var TERM_RE = new RegExp('(\\d+)\\s?두(?![부뇌])|' + SHELTER_TERMS.map(function (t) { return t[0]; })
+    .sort(function (a, b) { return b.length - a.length; }).join('|'), 'g');
+
+// 글을 [{text, mean}] 조각으로 나눈다. 줄임말 조각에만 mean(쉬운 뜻)이 붙는다. "2두"는 "2마리"
+function explainParts(text) {
+    var parts = [], last = 0, m;
+    text = text || '';
+    TERM_RE.lastIndex = 0;
+    while ((m = TERM_RE.exec(text))) {
+        if (m.index > last) parts.push({ text: text.slice(last, m.index) });
+        var mean = m[1] ? m[1] + '마리' : SHELTER_TERMS.find(function (t) { return t[0] === m[0]; })[1];
+        parts.push({ text: m[0], mean: mean });
+        last = m.index + m[0].length;
+    }
+    if (last < text.length) parts.push({ text: text.slice(last) });
+    return parts;
+}
+
+function termsIn(text) {
+    var seen = {};
+    return explainParts(text).filter(function (p) {
+        if (!p.mean || seen[p.text]) return false;
+        return (seen[p.text] = true);
+    });
+}
+
 function aiPrompt(pet) {
+    var terms = termsIn(pet.specialMark);
     var facts = [
         '종류: ' + pet.species,
         '품종: ' + pet.kindName,
@@ -11,7 +54,8 @@ function aiPrompt(pet) {
         '성별: ' + pet.sex,
         '특징(공고 원문): ' + (pet.specialMark || '없음')
     ].join('\n');
-    return '아래는 보호소 입양 공고 내용이야.\n' + facts + '\n\n' +
+    var glossary = terms.length ? '\n줄임말 뜻: ' + terms.map(function (t) { return t.text + ' = ' + t.mean; }).join(', ') : '';
+    return '아래는 보호소 입양 공고 내용이야.\n' + facts + glossary + '\n\n' +
         '이 동물이 직접 말하는 것처럼 1인칭 반말로 2문장 자기소개를 써 줘.\n' +
         '규칙:\n' +
         '1. 공고에 적힌 내용만 쓴다. 성격, 건강, 버릇, 과거 이야기를 지어내지 않는다.\n' +
@@ -19,6 +63,7 @@ function aiPrompt(pet) {
         '3. 숫자는 공고에 있는 나이와 몸무게만 쓴다.\n' +
         '4. 특징에 건강 문제가 있으면 숨기지 않고 그대로 말한다.\n' +
         '5. 귀엽게 꾸미되 과장하지 않는다.\n' +
+        '6. 보호소 줄임말(입소, 도포, 2두 같은 말)은 그대로 옮기지 말고, 처음 보는 사람도 알 수 있게 쉬운 말로 풀어 쓴다. 관리번호 같은 기호는 쓰지 않는다.\n' +
         '응답은 JSON 하나만: {"intro": "자기소개", "evidence": ["특징 원문에서 그대로 옮긴 구절들"]}';
 }
 
@@ -34,7 +79,9 @@ function checkIntro(pet, out) {
         return t.words.some(function (w) { return contains(intro, w); }) && !hasTag(pet, t.tag);
     });
     if (trait) return '공고에 없는 성격: ' + trait.tag;
-    var health = HEALTH_WORDS.find(function (w) { return contains(intro, w) && !contains(mark, w); });
+    // 줄임말을 쉬운 말로 푼 경우(예: 파행 → 다리를 절며)도 공고에 있는 내용으로 본다
+    var markPlain = mark + ' ' + termsIn(mark).map(function (t) { return t.mean; }).join(' ');
+    var health = HEALTH_WORDS.find(function (w) { return contains(intro, w) && !contains(markPlain, w); });
     if (health) return '공고에 없는 건강 정보: ' + health;
     var allowed = [String(pet.age), String(pet.kg), pet.age === 0 ? '1' : ''].concat(mark.match(/\d+(\.\d+)?/g) || []);
     var num = (intro.match(/\d+(\.\d+)?/g) || []).find(function (n) { return allowed.indexOf(n) < 0; });
@@ -69,7 +116,7 @@ function askProxy(pet) {
 function aiIntro(pet) {
     if (!aiEnabled()) return Promise.resolve(null);
     var key = window.CONFIG.geminiKey;
-    var cacheKey = 'sogaeting.ai.' + pet.id;
+    var cacheKey = 'sogaeting.ai2.' + pet.id; // ai2: 줄임말을 쉬운 말로 푸는 규칙 뒤의 소개 (예전 캐시는 쓰지 않음)
     try {
         var cached = localStorage.getItem(cacheKey);
         if (cached) return Promise.resolve(cached);
@@ -106,5 +153,5 @@ function aiIntro(pet) {
 }
 
 if (typeof module !== 'undefined') {
-    module.exports = { aiPrompt: aiPrompt, checkIntro: checkIntro };
+    module.exports = { aiPrompt: aiPrompt, checkIntro: checkIntro, explainParts: explainParts, termsIn: termsIn };
 }

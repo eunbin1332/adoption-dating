@@ -119,6 +119,7 @@ blockquote small { display: block; margin-top: 4px; font-size: 12px; color: var(
 details summary { cursor: pointer; font-size: 14px; color: var(--sub); }
 dl { display: grid; grid-template-columns: 64px 1fr; gap: 4px 8px; font-size: 14px; margin-top: 8px; }
 dt { color: var(--sub); }
+.term { color: var(--blue); font-size: 13px; }
 .actions { display: flex; gap: 8px; }
 .actions .btn { padding: 14px 8px; white-space: nowrap; }
 .btn.like { flex: 1.4; }

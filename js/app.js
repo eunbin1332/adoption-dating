@@ -343,6 +343,13 @@ function traitHtml(pet) {
 }
 
 // 공고 원문: 받은 값을 고치지 않고 그대로 보여 주고, 실제 공고면 국가동물보호정보시스템 원문으로 연결한다
+// 특징·발견 장소에 보호소 줄임말이 있으면 원문은 그대로 두고 바로 옆 괄호에 쉬운 뜻만 덧붙인다
+var EXPLAIN_FIELDS = ['specialMark', 'happenPlace'];
+function explainedHtml(text) {
+    return explainParts(String(text)).map(function (p) {
+        return esc(p.text) + (p.mean ? '<span class="term">(' + esc(p.mean) + ')</span>' : '');
+    }).join('');
+}
 var RAW_FIELDS = [
     ['noticeNo', '공고번호'], ['kindFullNm', '품종'], ['colorCd', '색상'], ['age', '나이'], ['weight', '몸무게'],
     ['sexCd', '성별'], ['neuterYn', '중성화'], ['specialMark', '특징'], ['happenDt', '접수일'], ['happenPlace', '발견 장소'],
@@ -350,7 +357,8 @@ var RAW_FIELDS = [
 ];
 function originalHtml(pet) {
     var rows = RAW_FIELDS.filter(function (f) { return pet.raw[f[0]]; }).map(function (f) {
-        return '<dt>' + f[1] + '</dt><dd>' + esc(pet.raw[f[0]]) + '</dd>';
+        var value = pet.raw[f[0]];
+        return '<dt>' + f[1] + '</dt><dd>' + (EXPLAIN_FIELDS.indexOf(f[0]) >= 0 ? explainedHtml(value) : esc(value)) + '</dd>';
     }).join('');
     var link = state.source === 'api' ?
         '<a class="link" href="https://www.animal.go.kr/front/awtis/public/publicDtl.do?desertionNo=' + encodeURIComponent(pet.id) + '" target="_blank" rel="noopener">국가동물보호정보시스템에서 원문 보기</a>' :
