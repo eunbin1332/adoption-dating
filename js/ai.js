@@ -132,7 +132,7 @@ function askProxy(pet) {
 function aiIntro(pet) {
     if (!aiEnabled()) return Promise.resolve(null);
     var key = window.CONFIG.geminiKey;
-    var cacheKey = 'sogaeting.ai2.' + pet.id; // ai2: 줄임말을 쉬운 말로 푸는 규칙 뒤의 소개 (예전 캐시는 쓰지 않음)
+    var cacheKey = 'sogaeting.ai3.' + pet.id; // ai3: 줄임말 풀기·원인-결과 금지 규칙 뒤의 소개 (예전 캐시는 쓰지 않음)
     try {
         var cached = localStorage.getItem(cacheKey);
         if (cached) return Promise.resolve(cached);
