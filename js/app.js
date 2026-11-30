@@ -365,7 +365,7 @@ function cardHtml(r) {
         (pet.dday < 0 ? '공고 기간 지남 · 보호 중' : (pet.dday === 0 ? '공고 오늘 마감' : 'D-' + pet.dday)) + '</span>';
     return '<article class="card" id="card">' +
         '<span class="stamp like-stamp">좋아요</span><span class="stamp pass-stamp">넘기기</span>' +
-        '<div class="photo">' + (pet.photo ? '<img src="' + esc(pet.photo) + '" alt="' + esc(pet.kindName) + ' 사진">' : '<span>사진 준비 중</span>') + '</div>' +
+        '<div class="photo">' + (pet.photo ? '<img src="' + esc(pet.photo) + '" alt="' + esc(pet.kindName) + ' 사진" draggable="false">' : '<span>사진 준비 중</span>') + '</div>' +
         '<div class="card-body">' +
         '<h2>' + esc((pet.age === null ? '' : (pet.age === 0 ? '1살 미만' : pet.age + '살') + ' · ') + pet.kindName + (pet.kg === null ? '' : ' · ' + pet.kg + 'kg')) + '</h2>' +
         '<div class="pills">' + ddayBadge + '<span class="pill">' + esc(pet.sex) + '</span>' +
@@ -465,8 +465,18 @@ function enableSwipe(card) {
         likeStamp.style.opacity = Math.max(0, Math.min(1, dx / 100));
         passStamp.style.opacity = Math.max(0, Math.min(1, -dx / 100));
     }
+    // 마우스로 사진을 끌면 브라우저가 이미지 끌기를 시작해 스와이프가 끊기므로 막는다
+    card.addEventListener('dragstart', function (e) { e.preventDefault(); });
+    function reset() {
+        startX = null;
+        card.style.transition = '';
+        card.style.transform = '';
+        show(0);
+    }
+    card.addEventListener('pointercancel', reset);
     card.addEventListener('pointerdown', function (e) {
-        if (e.target.closest('details')) return;
+        if (e.target.closest('details, a, button')) return;
+        if (e.pointerType === 'mouse') e.preventDefault(); // 끄는 동안 글자가 선택되지 않게
         startX = e.clientX;
         card.setPointerCapture(e.pointerId);
         card.style.transition = 'none';
@@ -480,10 +490,7 @@ function enableSwipe(card) {
     card.addEventListener('pointerup', function (e) {
         if (startX === null) return;
         var dx = e.clientX - startX;
-        startX = null;
-        card.style.transition = '';
-        card.style.transform = '';
-        show(0);
+        reset();
         if (dx > 100) like();
         else if (dx < -100) next('left');
     });
