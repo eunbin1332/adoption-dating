@@ -516,7 +516,10 @@ function matchDetailHtml(r) {
     var asks = r.match.check.filter(function (c) { return c.indexOf('확인') >= 0 || c.indexOf('물어보기') >= 0 || c.indexOf('정보 없음') >= 0; });
     var notes = costNotes(pet);
     return '<p class="shelter"><b>' + esc(pet.careNm) + '</b>' + (r.km === null ? '' : ' · 약 ' + r.km.toFixed(1) + 'km') + '</p>' +
-        '<div class="row-btns"><a class="btn" href="tel:' + esc(pet.careTel) + '">전화하기</a>' +
+        // PC에서는 전화가 걸리지 않으니 번호를 버튼에 글자로도 보여 준다
+        '<div class="row-btns">' + (pet.careTel ?
+            '<a class="btn" href="tel:' + esc(pet.careTel.replace(/[^\d+]/g, '')) + '">전화하기 · ' + esc(pet.careTel) + '</a>' :
+            '<span class="btn off">전화번호 없음</span>') +
         '<a class="btn ghost" href="' + mapLink(pet) + '" target="_blank" rel="noopener">길찾기</a></div>' +
         (notes.length ? '<p class="fit-title check">이 아이의 비용</p><ul class="fit">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') +
         '<p class="fit-title">방문 전 체크리스트</p><ul class="checklist">' +
