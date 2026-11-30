@@ -105,16 +105,20 @@ function checkIntro(pet, out) {
     return null;
 }
 
-// 로컬은 Gemini 키로 바로 묻고, 웹 배포본은 키를 가진 중계 서버(aiProxy)를 거친다
+// AI 소개는 Gemini 키를 가진 중계 서버를 거친다. 로컬에 키가 있으면 서버가 안 될 때만 바로 묻는다
+// 중계 서버 주소. 로컬 config.js에 aiProxy가 없어도 같은 서버를 써서 웹 버전과 똑같이 동작하게 한다
+var AI_PROXY = 'https://adoption-dating-ai.eunbin1332.workers.dev';
+function proxyUrl() { return (window.CONFIG && window.CONFIG.aiProxy) || AI_PROXY; }
+
 function aiEnabled() {
     var c = window.CONFIG || {};
-    return !!(c.geminiKey || c.aiProxy);
+    return !!(c.geminiKey || proxyUrl());
 }
 
 function askProxy(pet) {
     var ctrl = new AbortController();
     var timer = setTimeout(function () { ctrl.abort(); }, 26000); // 서버가 모델 3번 x 8초까지 시도
-    return fetch(window.CONFIG.aiProxy, {
+    return fetch(proxyUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: ctrl.signal,
@@ -157,7 +161,8 @@ function aiIntro(pet) {
         }, function () { clearTimeout(timer); return ask(i + 1); });
     }
 
-    return (key ? ask(0) : askProxy(pet))
+    // 중계 서버를 먼저 쓰고, 서버가 안 되면 로컬 키로 바로 묻는다
+    return askProxy(pet).catch(function () { return key ? ask(0) : Promise.reject(new Error('AI 실패')); })
         .then(function (json) {
             var out = JSON.parse(json.candidates[0].content.parts[0].text);
             var problem = checkIntro(pet, out);

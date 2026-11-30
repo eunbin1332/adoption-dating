@@ -207,62 +207,72 @@ function distanceKm(a, b) {
     return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-// 배점 근거: 파양 원인 연구(행동 문제 1위, 주거·시간 다음). 활동량 30, 집 25, 시간 25, 경험 10, 다른 동물 5, 선호 5.
+// 매칭 점수: 사용자의 설문 답과 동물의 공고 정보를 항목마다 비교한다 (100점).
+// 배점 근거: 파양·반환 이유(행동 문제 → 활동량·외출 시간, 이사·주거 → 집, 기존 동물과 안 맞음 → 다른 동물).
+// parts에는 항목마다 받은 점수, 만점, 한 줄 이유를 담아 카드의 "기준 보기"에 그대로 보여 준다.
 function matchPet(user, pet) {
-    var good = [], check = [], score = 0;
+    var good = [], check = [], parts = [];
     var petWord = pet.species === '고양이' ? '고양이' : pet.size + '견';
+    function part(label, max, got, why) { parts.push({ label: label, max: max, got: got, why: why }); }
+
+    // 활동량 (30). 고양이는 산책 대신 실내 놀이라 산책 시간과 비교하지 않는다.
+    if (pet.energy === null) { part('활동량', 30, 15, '공고에 활동량 정보가 없어 중간 점수'); check.push('활동량 정보 없음 · 보호소에 물어보기'); }
+    else if (pet.species === '고양이') { part('활동량', 30, 30, '고양이는 산책이 필요 없어요'); }
+    else {
+        var gap = pet.energy - user.walk;
+        var note = pet.energySource === '나이로 추정' ? ' (나이로 추정)' : '';
+        if (gap <= 0) { part('활동량', 30, 30, '산책 시간이 활동량에 충분해요' + note); good.push('산책 시간과 활동량이 잘 맞아요' + note); }
+        else if (gap === 1) { part('활동량', 30, 15, '산책이 조금 부족해요' + note); check.push('산책이 조금 더 필요할 수 있어요' + note); }
+        else { part('활동량', 30, 0, '활발한 아이라 산책이 많이 부족해요' + note); check.push('산책을 많이 해야 하는 아이예요' + note); }
+    }
 
     // 집 환경 (25)
     var houseTable = { '원룸': { '소형': 25, '중형': 12, '대형': 0 }, '아파트': { '소형': 25, '중형': 20, '대형': 10 }, '마당': { '소형': 25, '중형': 25, '대형': 25 } };
     var house = pet.species === '고양이' ? 25 : houseTable[user.house][pet.size];
-    score += house;
+    part('집 형태', 25, house, user.house + ' · ' + petWord);
     if (house >= 20) good.push(user.house + '에 맞는 ' + petWord);
     else check.push(user.house + '에는 큰 편인 ' + petWord);
 
     // 함께 있는 시간 (25)
-    var away = user.awayHours, time;
-    if (hasTag(pet, '혼자 있기 힘들어함') && away > 4) { time = 0; check.push('혼자 있기 힘들어해요 · 외출 ' + away + '시간'); }
-    else if (away <= 4) { time = 25; good.push('집에 있는 시간이 넉넉해요'); }
-    else if (pet.stage === '어린') { time = away <= 8 ? 5 : 0; check.push('어린 아이는 ' + away + '시간 혼자 있기 힘들어요'); }
-    else if (pet.species === '고양이') { time = away <= 8 ? 22 : 15; if (away > 8) check.push('외출이 길어요 · 외출 ' + away + '시간'); }
-    else if (away <= 8) { time = 18; }
-    else { time = 8; check.push('외출이 길어 혼자 있는 시간이 많아요'); }
-    score += time;
-
-    // 활동량 (30). 고양이는 산책 대신 실내 놀이라 산책 시간과 비교하지 않는다.
-    if (pet.energy === null) { score += 15; check.push('활동량 정보 없음 · 보호소에 물어보기'); }
-    else if (pet.species === '고양이') { score += 30; }
-    else {
-        var gap = pet.energy - user.walk;
-        var note = pet.energySource === '나이로 추정' ? ' (나이로 추정)' : '';
-        if (gap <= 0) { score += 30; good.push('산책 시간과 활동량이 잘 맞아요' + note); }
-        else if (gap === 1) { score += 15; check.push('산책이 조금 더 필요할 수 있어요' + note); }
-        else { score += 0; check.push('산책을 많이 해야 하는 아이예요' + note); }
-    }
+    var away = user.awayHours, time, timeWhy;
+    if (hasTag(pet, '혼자 있기 힘들어함') && away > 4) { time = 0; timeWhy = '혼자 있기 힘들어하는 아이 · 외출 ' + away + '시간'; check.push('혼자 있기 힘들어해요 · 외출 ' + away + '시간'); }
+    else if (away <= 4) { time = 25; timeWhy = '외출 ' + away + '시간이라 함께 있는 시간이 넉넉해요'; good.push('집에 있는 시간이 넉넉해요'); }
+    else if (pet.stage === '어린') { time = away <= 8 ? 5 : 0; timeWhy = '어린 아이 · 외출 ' + away + '시간'; check.push('어린 아이는 ' + away + '시간 혼자 있기 힘들어요'); }
+    else if (pet.species === '고양이') { time = away <= 8 ? 22 : 15; timeWhy = '고양이 · 외출 ' + away + '시간'; if (away > 8) check.push('외출이 길어요 · 외출 ' + away + '시간'); }
+    else if (away <= 8) { time = 18; timeWhy = '외출 ' + away + '시간'; }
+    else { time = 8; timeWhy = '외출 ' + away + '시간으로 혼자 있는 시간이 길어요'; check.push('외출이 길어 혼자 있는 시간이 많아요'); }
+    part('외출 시간', 25, time, timeWhy);
 
     // 경험 (10)
     if (pet.healthText) check.push('건강: ' + pet.healthText + ' (공고 원문)');
-    if (user.firstTime && (pet.energy === 2 || pet.healthText)) { score += 3; check.push('처음 키우기엔 손이 많이 갈 수 있어요'); }
-    else { score += 10; if (user.firstTime && pet.energy !== null) good.push('처음 키우는 분께도 무난해요'); }
+    if (user.firstTime && (pet.energy === 2 || pet.healthText)) {
+        part('키운 경험', 10, 3, '처음 키우는데 ' + (pet.healthText ? '건강 관리가 필요한 아이' : '활발한 아이'));
+        check.push('처음 키우기엔 손이 많이 갈 수 있어요');
+    } else {
+        part('키운 경험', 10, 10, user.firstTime ? '처음 키워도 무난해요' : '키워 본 경험이 있어요');
+        if (user.firstTime && pet.energy !== null) good.push('처음 키우는 분께도 무난해요');
+    }
 
     // 이미 키우는 동물 (5)
-    if (user.otherPet === '없음') score += 5;
+    if (user.otherPet === '없음') part('다른 동물', 5, 5, '키우는 동물이 없어요');
     else {
         var friendTag = user.otherPet === '개' ? '다른 개와 잘 지냄' : '고양이와 잘 지냄';
-        if (hasTag(pet, friendTag)) { score += 5; good.push(friendTag); }
-        else { score += 2; check.push(user.otherPet + '와 지내는지 확인 필요'); }
+        if (hasTag(pet, friendTag)) { part('다른 동물', 5, 5, '공고에 "' + friendTag + '"'); good.push(friendTag); }
+        else { part('다른 동물', 5, 2, user.otherPet + '와 지내는지 공고에 없어요'); check.push(user.otherPet + '와 지내는지 확인 필요'); }
     }
 
     // 선호 (5). 크기는 여러 개 고를 수 있다.
-    var sizes = [].concat(user.wantSize || '상관없음');
+    var sizes = [].concat(user.wantSize || '상관없음'), want = 0, wantWhy = [];
     if (sizes.indexOf('상관없음') >= 0 || sizes.indexOf(pet.size) >= 0) {
-        score += 3;
+        want += 3; wantWhy.push('크기 맞음');
         if (sizes.indexOf('상관없음') < 0) good.push('원하는 크기예요');
-    }
+    } else wantWhy.push('원하는 크기가 아니에요');
     var liked = (user.wantTags || []).filter(function (tag) { return hasTag(pet, tag); });
-    if (liked.length) { score += 2; good.push('원하는 성격: ' + liked.join(', ')); }
+    if (liked.length) { want += 2; wantWhy.push('원하는 성격: ' + liked.join(', ')); good.push('원하는 성격: ' + liked.join(', ')); }
+    part('원하는 상대', 5, want, wantWhy.join(' · '));
 
-    return { score: score, good: good, check: check };
+    var score = parts.reduce(function (s, p) { return s + p.got; }, 0);
+    return { score: score, parts: parts, good: good, check: check };
 }
 
 // 사용자에게 보여 줄 카드 목록: 종류와 거리로 거르고, 맞는 순서로 정렬한다.

@@ -366,6 +366,20 @@ function originalHtml(pet) {
     return '<details><summary>공고 원문 보기</summary><dl>' + rows + '</dl>' + link + '</details>';
 }
 
+// 매칭 점수와 항목별 기준: 설문 답과 공고 내용을 비교한 점수라는 것을 함께 밝힌다 (성공 확률이 아님)
+function matchScoreHtml(m) {
+    var word = m.score >= 80 ? '잘 맞아요' : (m.score >= 60 ? '괜찮아요' : '확인할 점이 많아요');
+    var rows = m.parts.map(function (p) {
+        return '<tr><th>' + esc(p.label) + '</th><td class="pts"><b>' + p.got + '</b> / ' + p.max + '</td>' +
+            '<td><span class="bar"><i style="width:' + Math.round(p.got / p.max * 100) + '%"></i></span><small>' + esc(p.why) + '</small></td></tr>';
+    }).join('');
+    return '<div class="match-score">' +
+        '<p class="match-total">매칭 점수 <b>' + m.score + '</b>점 <span>/ 100 · ' + word + '</span></p>' +
+        '<details class="criteria"><summary>기준 보기</summary><table>' + rows + '</table>' +
+        '<p class="q-desc">내 설문 답과 이 아이의 공고 내용을 항목마다 비교한 점수예요. 배점은 파양 이유 조사(행동 문제, 이사·주거, 기존 동물과 안 맞음)를 근거로 정했고, 입양 성공 확률은 아니에요.</p>' +
+        '</details></div>';
+}
+
 function cardHtml(r) {
     var pet = r.pet;
     var ddayBadge = pet.dday === null ? '' :
@@ -378,6 +392,7 @@ function cardHtml(r) {
         '<h2>' + esc((pet.age === null ? '' : (pet.age === 0 ? '1살 미만' : pet.age + '살') + ' · ') + pet.kindName + (pet.kg === null ? '' : ' · ' + pet.kg + 'kg')) + '</h2>' +
         '<div class="pills">' + ddayBadge + '<span class="pill">' + esc(pet.sex) + '</span>' +
         (r.km === null ? '' : '<span class="pill">' + r.km.toFixed(1) + 'km</span>') + '</div>' +
+        matchScoreHtml(r.match) +
         '<blockquote><span id="intro-text">' + esc(introOf(pet)) + '</span><small id="intro-label">' +
         (aiEnabled() ? 'AI가 소개를 쓰는 중…' : '공고 내용으로 만든 소개') + '</small></blockquote>' +
         traitHtml(pet) +

@@ -42,6 +42,18 @@ assert.ok(m.matchPet(user, byId.S005).check.some(function (c) { return c.indexOf
 // 활동량 모르면 중간 점수와 함께 "보호소에 물어보기"
 assert.ok(m.matchPet(user, byId.S012).check.indexOf('활동량 정보 없음 · 보호소에 물어보기') >= 0);
 
+// 매칭 점수 내역: 항목 점수의 합이 총점, 만점의 합이 100. 원룸·외출 9시간·산책 적음 + 활발한 대형견 예시
+var bigParts = {};
+big.parts.forEach(function (p) { bigParts[p.label] = p.got; });
+assert.strictEqual(big.parts.reduce(function (s, p) { return s + p.got; }, 0), big.score);
+assert.strictEqual(big.parts.reduce(function (s, p) { return s + p.max; }, 0), 100);
+assert.deepStrictEqual(Object.keys(bigParts), ['활동량', '집 형태', '외출 시간', '키운 경험', '다른 동물', '원하는 상대']);
+assert.strictEqual(bigParts['집 형태'], 0, '원룸 + 대형견은 집 점수 0');
+pets.forEach(function (p) {
+    var mm = m.matchPet(user, p);
+    assert.strictEqual(mm.parts.reduce(function (s, x) { return s + x.got; }, 0), mm.score, p.id + ' 항목 합 = 총점');
+});
+
 // 거리: 울산 보호소(D)는 20km 밖이라 빠진다
 var ranked = m.rankPets(user, pets);
 assert.ok(!ranked.some(function (r) { return r.pet.id === 'S009'; }));
