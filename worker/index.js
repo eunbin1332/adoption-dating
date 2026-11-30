@@ -8,16 +8,20 @@ const ALLOWED = ['https://eunbin1332.github.io', 'http://127.0.0.1:5500'];
 const MODELS = ['gemini-flash-lite-latest', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
 const WAIT_MS = 8000;
 
+function corsHeaders(origin) {
+    return {
+        'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Max-Age': '86400',
+        'Vary': 'Origin'
+    };
+}
+
 function reply(body, status, origin) {
     return new Response(JSON.stringify(body), {
         status: status,
-        headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Access-Control-Allow-Origin': origin,
-            'Access-Control-Allow-Methods': 'POST, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type',
-            'Vary': 'Origin'
-        }
+        headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, corsHeaders(origin))
     });
 }
 
@@ -63,7 +67,8 @@ export default {
     async fetch(request, env) {
         const origin = request.headers.get('Origin') || '';
         if (ALLOWED.indexOf(origin) < 0) return new Response('forbidden', { status: 403 });
-        if (request.method === 'OPTIONS') return reply({}, 204, origin);
+        // 브라우저의 사전 확인 요청: 204는 본문 없이 보내야 한다
+        if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) });
         if (request.method !== 'POST') return reply({ error: 'POST만 받아요' }, 405, origin);
 
         let body;
