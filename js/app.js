@@ -14,7 +14,7 @@ var state = {
     index: 0
 };
 
-// ---------- 저장 (브라우저에만 저장하고 서버로 보내지 않는다) ----------
+// ---------- 저장 (설문·좋아요는 이 브라우저에만 저장한다. 서버에 보내는 것은 account.js에서 사용자가 누를 때만) ----------
 function load(key) {
     try { return JSON.parse(localStorage.getItem('sogaeting.' + key)); } catch (e) { return null; }
 }
@@ -336,8 +336,9 @@ function startDeck() {
 }
 
 function traitHtml(pet) {
-    if (!pet.traits.length) return '<p class="no-info">성격 정보 없음 · 보호소에 물어보기</p>';
-    return '<div class="tags">' + pet.traits.map(function (t) {
+    var memo = pet.shelterMemo ? '<p class="shelter-memo"><b>보호소 메모</b> ' + esc(pet.shelterMemo) + '</p>' : '';
+    if (!pet.traits.length) return memo + '<p class="no-info">성격 정보 없음 · 보호소에 물어보기</p>';
+    return memo + '<div class="tags">' + pet.traits.map(function (t) {
         return '<span class="tag">' + esc(t.tag) + ' <small>' + esc(t.source) + '</small></span>';
     }).join('') + '</div>';
 }
@@ -435,7 +436,9 @@ function renderDeck() {
     if (!ready) document.getElementById('redo-ready').onclick = function () { state.step = 1; renderStep(); };
     if (noInfo) document.getElementById('curious').onclick = function () {
         if (state.curious.indexOf(r.pet.id) < 0) { state.curious.push(r.pet.id); save('curious', state.curious); }
-        toast('보호소에 물어볼 목록에 담았어요');
+        // 보호소 화면의 "성격 궁금해요"에 모인다 (누가 눌렀는지는 보내지 않는다)
+        sendCurious(r.pet).then(function () { toast('보호소에 성격을 물어봤어요. 보호소가 적으면 카드에 보여요'); })
+            .catch(function () { toast('보호소에 물어볼 목록에 담았어요'); });
     };
     enableSwipe(document.getElementById('card'));
     fillAiIntro(r.pet);
@@ -539,6 +542,7 @@ function matchDetailHtml(r) {
             '<a class="btn" href="tel:' + esc(pet.careTel.replace(/[^\d+]/g, '')) + '">전화하기 · ' + esc(pet.careTel) + '</a>' :
             '<span class="btn off">전화번호 없음</span>') +
         '<a class="btn ghost" href="' + mapLink(pet) + '" target="_blank" rel="noopener">길찾기</a></div>' +
+        interestBoxHtml(r) +
         (notes.length ? '<p class="fit-title check">이 아이의 비용</p><ul class="fit">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') +
         '<p class="fit-title">방문 전 체크리스트</p><ul class="checklist">' +
         '<li>함께 살 가족이 모두 같이 방문하기</li>' +
@@ -547,7 +551,7 @@ function matchDetailHtml(r) {
         '<li>입양 후 6개월 안에 입양비 지원 신청하기 (지역마다 다름)</li>' +
         '<li>입양하면 30일 안에 동물등록하기</li></ul>' +
         '<div class="after-info"></div>' +
-        '<p class="q-desc">입양 신청은 이 사이트가 아니라 보호소 방문과 상담으로 진행돼요.</p>';
+        '<p class="q-desc">입양 신청과 계약은 보호소 방문과 상담으로 진행돼요. 이 사이트는 보호소에 입양 관심을 전하는 데까지 도와요.</p>';
 }
 
 // 입양 후 가까운 동물병원과 동물등록 대행업체 (실제 데이터를 쓸 때만)
@@ -582,6 +586,7 @@ function showMatch(r) {
     document.body.appendChild(layer);
     layer.querySelector('#close').onclick = function () { layer.remove(); };
     fillAfter();
+    loadMine().then(function () { fillInterestBoxes([r]); });
 }
 
 function renderMatches() {
@@ -589,11 +594,13 @@ function renderMatches() {
         .filter(function (r) { return state.likes.indexOf(r.pet.id) >= 0; });
     app.innerHTML = '<section class="screen"><p class="part">내 매칭</p><h1>만나러 갈 아이 ' + rows.length + '</h1>' +
         (rows.length ? rows.map(function (r) {
-            return '<div class="match-item"><h2>' + esc(r.pet.kindName) + ' · ' + (r.pet.age === 0 ? '1살 미만' : r.pet.age + '살') + '</h2>' + matchDetailHtml(r) + '</div>';
+            return '<div class="match-item"><h2>' + esc(r.pet.kindName) + ' · ' + (r.pet.age === 0 ? '1살 미만' : r.pet.age + '살') + '</h2>' +
+                matchDetailHtml(r) + surveyBoxHtml(r) + planBoxHtml(r) + '</div>';
         }).join('') : '<p class="q-desc">아직 좋아요를 누른 아이가 없어요.</p>') +
         '<div class="nav"><button type="button" class="btn" id="back">카드로 돌아가기</button></div></section>';
-    document.getElementById('back').onclick = renderDeck;
+    document.getElementById('back').onclick = function () { if (state.ranked.length) renderDeck(); else startDeck(); };
     fillAfter();
+    loadMine().then(function () { fillInterestBoxes(rows); fillSurveyBoxes(rows); });
 }
 
 // ---------- 시작 ----------
@@ -604,6 +611,8 @@ function renderHome() {
         '<p class="q-desc">질문 몇 개로 내 생활에 맞는 보호소 아이들을 만나요. 만남은 가볍게, 입양은 신중하게.</p>' +
         '<div class="nav"><button type="button" class="btn" id="start">사전 질문지 시작하기</button></div>' +
         (state.likes.length ? '<button type="button" class="link" id="home-matches">내 매칭 ' + state.likes.length + '</button>' : '') +
+        (me() && me().role === 'shelter' ? '<button type="button" class="btn ghost" data-go="shelter">보호소 화면 열기</button>' : '') +
+        '<button type="button" class="link" data-go="community">커뮤니티 · 입양 후기와 질문</button>' +
         '</section>';
     document.getElementById('start').onclick = function () { state.step = 0; renderStep(); };
     if (state.likes.length) document.getElementById('home-matches').onclick = renderMatches;
@@ -642,5 +651,5 @@ loadAnimals().then(function (result) {
     badge.textContent = result.source === 'api' ? '실제 공고 ' + state.pets.length + '건' : '샘플 데이터';
     if (result.error) toast('공고를 불러오지 못해 샘플 데이터로 보여 드려요');
     renderHome();
-    return fillMissingCoords(state.pets);
+    return loadNotes().then(function () { return fillMissingCoords(state.pets); });
 });

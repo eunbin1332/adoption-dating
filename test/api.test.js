@@ -1,0 +1,103 @@
+// API 검사: 로컬 서버(npx wrangler dev -c worker/wrangler.api.toml --local)에 대고 돌린다
+//   API_URL=http://127.0.0.1:8787 node test/api.test.js
+// 실제 배포 서버에 돌리면 검사용 계정과 글이 남으니 로컬에서만 쓴다.
+var assert = require('assert');
+var BASE = process.env.API_URL || 'http://127.0.0.1:8787';
+var ORIGIN = 'http://127.0.0.1:5500';
+var stamp = Date.now();
+
+function call(method, path, body, token) {
+    var headers = { 'Origin': ORIGIN, 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    return fetch(BASE + path, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined })
+        .then(function (res) { return res.json().then(function (data) { return { status: res.status, data: data }; }); });
+}
+
+(async function () {
+    // 다른 사이트에서 온 요청은 막는다
+    var bad = await fetch(BASE + '/api/posts', { headers: { Origin: 'https://evil.example' } });
+    assert.strictEqual(bad.status, 403);
+
+    // 회원가입: 입양 희망자, 보호소
+    var a = await call('POST', '/api/signup', { email: 'adopter' + stamp + '@test.kr', password: 'pass1234', name: '권입양', phone: '010-0000-0000', role: 'adopter' });
+    assert.strictEqual(a.status, 200, JSON.stringify(a.data));
+    var adopter = a.data.token;
+    assert.strictEqual(a.data.user.role, 'adopter');
+    var s = await call('POST', '/api/signup', { email: 'shelter' + stamp + '@test.kr', password: 'pass1234', name: '김담당', role: 'shelter', shelterKey: 'SHELTER-' + stamp, shelterName: '검사 보호소' });
+    assert.strictEqual(s.status, 200, JSON.stringify(s.data));
+    var shelter = s.data.token;
+
+    // 같은 이메일, 짧은 비밀번호, 틀린 비밀번호
+    assert.strictEqual((await call('POST', '/api/signup', { email: 'adopter' + stamp + '@test.kr', password: 'pass1234', name: 'x' })).status, 409);
+    assert.strictEqual((await call('POST', '/api/signup', { email: 'x' + stamp + '@test.kr', password: 'short', name: 'x' })).status, 400);
+    assert.strictEqual((await call('POST', '/api/login', { email: 'adopter' + stamp + '@test.kr', password: 'wrongpass' })).status, 401);
+    var relog = await call('POST', '/api/login', { email: 'ADOPTER' + stamp + '@test.kr', password: 'pass1234' });
+    assert.strictEqual(relog.status, 200, '이메일 대소문자는 구분하지 않는다');
+    assert.strictEqual((await call('GET', '/api/me', null, adopter)).data.user.name, '권입양');
+    assert.strictEqual((await call('GET', '/api/me')).status, 401);
+
+    // 입양 관심: 입양 희망자만 보낼 수 있고, 보호소는 자기 보호소 것만 본다
+    var interest = { animalId: 'A' + stamp, shelterKey: 'SHELTER-' + stamp, animal: { kindName: '말티즈', age: 3 }, summary: { matchScore: 86 }, message: '주말에 방문하고 싶어요', shareContact: true };
+    assert.strictEqual((await call('POST', '/api/interests', interest, shelter)).status, 403, '보호소는 입양 관심을 못 보낸다');
+    assert.strictEqual((await call('POST', '/api/interests', interest, adopter)).status, 200);
+    var list = (await call('GET', '/api/shelter/interests', null, shelter)).data;
+    assert.strictEqual(list.length, 1);
+    assert.strictEqual(list[0].adopter.phone, '010-0000-0000', '동의하면 연락처가 보인다');
+    assert.strictEqual(list[0].summary.matchScore, 86);
+    // 연락처 공유를 끄면 보호소에 이름만 보인다
+    await call('POST', '/api/interests', Object.assign({}, interest, { shareContact: false }), adopter);
+    list = (await call('GET', '/api/shelter/interests', null, shelter)).data;
+    assert.strictEqual(list.length, 1, '같은 아이에 다시 보내면 하나로 합쳐진다');
+    assert.strictEqual(list[0].adopter.phone, undefined);
+    assert.strictEqual(list[0].adopter.email, undefined);
+    // 상태 바꾸기
+    assert.strictEqual((await call('PATCH', '/api/shelter/interests/' + list[0].id, { status: 'contacted' }, shelter)).status, 200);
+    assert.strictEqual((await call('GET', '/api/interests/mine', null, adopter)).data[0].status, 'contacted');
+    assert.strictEqual((await call('PATCH', '/api/shelter/interests/' + list[0].id, { status: 'hacked' }, shelter)).status, 400);
+
+    // 다른 보호소는 이 신청을 못 본다
+    var other = (await call('POST', '/api/signup', { email: 'other' + stamp + '@test.kr', password: 'pass1234', name: '이다른', role: 'shelter', shelterKey: 'OTHER-' + stamp, shelterName: '다른 보호소' })).data.token;
+    assert.strictEqual((await call('GET', '/api/shelter/interests', null, other)).data.length, 0);
+    assert.strictEqual((await call('PATCH', '/api/shelter/interests/' + list[0].id, { status: 'closed' }, other)).status, 404);
+
+    // 성격 궁금해요: 같은 사람이 여러 번 눌러도 한 번
+    var cur = { animalId: 'C' + stamp, shelterKey: 'SHELTER-' + stamp, clientId: 'client-aaaa', animal: { kindName: '믹스견' } };
+    await call('POST', '/api/curious', cur);
+    await call('POST', '/api/curious', cur);
+    await call('POST', '/api/curious', Object.assign({}, cur, { clientId: 'client-bbbb' }));
+    var curious = (await call('GET', '/api/shelter/curious', null, shelter)).data;
+    assert.strictEqual(curious[0].count, 2);
+
+    // 보호소 성격 메모: 우리 보호소 공고에만
+    assert.strictEqual((await call('PUT', '/api/shelter/notes/C' + stamp, { shelterKey: 'SHELTER-' + stamp, tags: ['차분함', '사람 좋아함'], memo: '산책할 때 줄을 잘 따라요' }, shelter)).status, 200);
+    assert.strictEqual((await call('PUT', '/api/shelter/notes/C' + stamp, { shelterKey: 'SHELTER-' + stamp, tags: ['활발함'] }, other)).status, 403);
+    var notes = (await call('GET', '/api/notes?ids=C' + stamp + ',none')).data;
+    assert.deepStrictEqual(notes[0].tags, ['차분함', '사람 좋아함']);
+    assert.strictEqual(notes[0].shelterName, '검사 보호소');
+
+    // 커뮤니티
+    var post = await call('POST', '/api/posts', { kind: 'review', title: '입양 2주 차 후기', body: '처음엔 숨기만 했는데 이제 산책을 좋아해요' }, adopter);
+    assert.strictEqual(post.status, 200);
+    assert.strictEqual((await call('POST', '/api/posts', { kind: 'review', title: '익명', body: '로그인 없이' })).status, 401);
+    await call('POST', '/api/posts/' + post.data.id + '/comments', { body: '축하드려요!' }, shelter);
+    var detail = (await call('GET', '/api/posts/' + post.data.id)).data;
+    assert.strictEqual(detail.comments.length, 1);
+    assert.strictEqual(detail.comments[0].author, '검사 보호소 · 김담당', '보호소 댓글은 보호소 이름이 붙는다');
+    assert.ok((await call('GET', '/api/posts?kind=review')).data.some(function (p) { return p.id === post.data.id; }));
+    assert.strictEqual((await call('DELETE', '/api/posts/' + post.data.id, null, shelter)).status, 403, '남의 글은 못 지운다');
+    assert.strictEqual((await call('DELETE', '/api/posts/' + post.data.id, null, adopter)).status, 200);
+    assert.strictEqual((await call('GET', '/api/posts/' + post.data.id)).status, 404);
+
+    // 만족도와 요약
+    assert.strictEqual((await call('POST', '/api/surveys', { animalId: 'A' + stamp, stage: 'visited', satisfaction: 4, matchScore: 86, offItem: '활동량' }, adopter)).status, 200);
+    assert.strictEqual((await call('POST', '/api/surveys', { animalId: 'A' + stamp, stage: 'visited', satisfaction: 9 }, adopter)).status, 400);
+    var sum = (await call('GET', '/api/surveys/summary')).data;
+    assert.ok(sum.count >= 1);
+    assert.ok(sum.bands[0].n >= 1, '80~100 구간에 들어간다');
+
+    // 로그아웃하면 토큰이 더는 통하지 않는다
+    await call('POST', '/api/logout', null, adopter);
+    assert.strictEqual((await call('GET', '/api/me', null, adopter)).status, 401);
+
+    console.log('API 검사 모두 통과');
+})().catch(function (e) { console.error(e); process.exit(1); });

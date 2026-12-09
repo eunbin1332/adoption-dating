@@ -1,0 +1,625 @@
+// 회원가입·로그인, 보호소 화면, 입양 관심 보내기, 커뮤니티, 만족도, 첫 30일 플랜
+// 서버는 worker/api.js (Cloudflare Workers + D1). 사전 질문지·카드·좋아요는 지금처럼 로그인 없이 쓸 수 있다.
+
+var API_URL = 'https://adoption-dating-api.eunbin1332.workers.dev';
+var auth = load('auth'); // { token, user }
+
+var STATUS_TEXT = { new: '새 신청', contacted: '연락함', visited: '방문함', adopted: '입양함', closed: '종료' };
+var STAGE_TEXT = { contacted: '보호소와 연락함', visited: '만나 봄', adopted: '입양함', gave_up: '입양 안 하기로 함' };
+var KIND_TEXT = { review: '입양 후기', question: '질문', free: '자유' };
+
+// ---------- 서버 ----------
+function apiUrl() { return (window.CONFIG && window.CONFIG.apiUrl) || API_URL; }
+function api(method, path, body) {
+    var headers = { 'Content-Type': 'application/json' };
+    if (auth) headers.Authorization = 'Bearer ' + auth.token;
+    return fetch(apiUrl() + path, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined })
+        .then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+                if (res.status === 401 && auth && path !== '/api/login') setAuth(null); // 로그인이 끝났으면 풀어 준다
+                if (!res.ok) throw new Error(data.error || '서버에 연결하지 못했어요');
+                return data;
+            });
+        }, function () { throw new Error('서버에 연결하지 못했어요. 인터넷을 확인해 주세요'); });
+}
+function me() { return auth ? auth.user : null; }
+function setAuth(a) {
+    auth = a;
+    save('auth', a);
+    state.myInterests = null;
+    state.mySurveys = null;
+    renderTopNav();
+}
+function logout() {
+    api('POST', '/api/logout').catch(function () { /* 토큰은 어차피 지운다 */ });
+    setAuth(null);
+    toast('로그아웃했어요');
+    renderHome();
+}
+// 로그인이 필요한 일: 로그인돼 있으면 바로, 아니면 로그인 화면을 거쳐서 한다
+function requireLogin(role, then) {
+    var u = me();
+    if (u && (!role || u.role === role)) { then(); return; }
+    if (u) { toast(role === 'shelter' ? '보호소 계정으로 로그인해 주세요' : '입양 희망자 계정으로 로그인해 주세요'); return; }
+    renderAuth('login', then, role);
+}
+function clientId() {
+    var id = load('client');
+    if (!id) { id = 'c' + Math.random().toString(36).slice(2) + Date.now().toString(36); save('client', id); }
+    return id;
+}
+function shelterKeyOf(pet) { return (pet.raw && pet.raw.careRegNo) || pet.careNm; }
+function dateText(s) { return s ? s.slice(0, 10).replace(/-/g, '.') : ''; }
+
+// ---------- 머리줄 ----------
+function renderTopNav() {
+    var nav = document.getElementById('top-nav');
+    if (!nav) return;
+    var u = me();
+    nav.innerHTML = '<button type="button" class="nav-link" data-go="community">커뮤니티</button>' +
+        (u && u.role === 'shelter' ? '<button type="button" class="nav-link" data-go="shelter">보호소</button>' : '') +
+        '<button type="button" class="nav-link strong" data-go="' + (u ? 'account' : 'login') + '">' + (u ? esc(u.name) : '로그인') + '</button>';
+}
+document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-go]');
+    if (!b) return;
+    var go = b.dataset.go;
+    if (go === 'community') renderCommunity('all');
+    if (go === 'shelter') requireLogin('shelter', function () { renderShelter('interests'); });
+    if (go === 'account') renderAccount();
+    if (go === 'login') renderAuth('login', null, null);
+});
+
+// ---------- 로그인·회원가입 ----------
+function shelterOptions() {
+    var seen = {};
+    state.pets.forEach(function (p) {
+        var key = shelterKeyOf(p);
+        if (!key) return;
+        if (!seen[key]) seen[key] = { key: key, name: p.careNm, addr: p.careAddr, n: 0 };
+        seen[key].n++;
+    });
+    return Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'ko'); });
+}
+
+function renderAuth(mode, then, role) {
+    var signup = mode === 'signup';
+    var picked = { role: role || 'adopter', shelter: null };
+    app.innerHTML = '<section class="screen">' +
+        '<div class="tabs"><button type="button" class="tab' + (signup ? '' : ' on') + '" id="tab-login">로그인</button>' +
+        '<button type="button" class="tab' + (signup ? ' on' : '') + '" id="tab-signup">회원가입</button></div>' +
+        '<h1>' + (signup ? '회원가입' : '로그인') + '</h1>' +
+        (signup ? '<p class="q-desc">사전 질문지와 카드는 로그인 없이도 쓸 수 있어요. 보호소에 입양 관심을 보내거나, 후기·만족도를 남길 때 필요해요.</p>' +
+            '<p class="q-label">어떤 계정인가요?</p><div class="chips" id="role-chips">' +
+            '<button type="button" class="chip" data-role="adopter">입양 희망자</button><button type="button" class="chip" data-role="shelter">보호소 담당자</button></div>' : '') +
+        '<label class="field">이메일<input type="email" id="f-email" autocomplete="email" maxlength="120"></label>' +
+        '<label class="field">비밀번호' + (signup ? ' (8자 이상)' : '') + '<input type="password" id="f-pw" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" maxlength="200"></label>' +
+        (signup ?
+            '<label class="field" id="name-label">이름<input type="text" id="f-name" maxlength="40" autocomplete="name"></label>' +
+            '<label class="field">연락처 (선택)<input type="tel" id="f-phone" maxlength="30" autocomplete="tel" placeholder="보호소에 연락처를 보내는 데 동의했을 때만 보여요"></label>' +
+            '<div id="shelter-pick" hidden>' +
+            '<p class="q-label">어느 보호소인가요?</p><input type="text" id="f-shelter-q" class="field-input" placeholder="보호소 이름이나 지역으로 찾기">' +
+            '<div class="pick-list" id="shelter-list"></div>' +
+            '<p class="q-desc">지금 공고에 올라온 보호소 중에서 골라요. 실제 서비스라면 보호소 확인 절차(공문·대표 연락처 확인)를 거쳐야 해요.</p></div>' : '') +
+        '<p class="form-error" id="f-error" role="alert"></p>' +
+        '<div class="nav"><button type="button" class="btn" id="f-submit">' + (signup ? '가입하기' : '로그인') + '</button></div></section>';
+
+    document.getElementById('tab-login').onclick = function () { renderAuth('login', then, role); };
+    document.getElementById('tab-signup').onclick = function () { renderAuth('signup', then, role); };
+
+    function setRole(r) {
+        picked.role = r;
+        document.querySelectorAll('#role-chips .chip').forEach(function (c) { c.classList.toggle('on', c.dataset.role === r); });
+        document.getElementById('shelter-pick').hidden = r !== 'shelter';
+        document.getElementById('name-label').firstChild.textContent = r === 'shelter' ? '담당자 이름' : '이름';
+        if (r === 'shelter') drawShelters();
+    }
+    function drawShelters() {
+        var q = (document.getElementById('f-shelter-q').value || '').trim();
+        var list = shelterOptions().filter(function (s) { return !q || (s.name + ' ' + s.addr).indexOf(q) >= 0; }).slice(0, 8);
+        document.getElementById('shelter-list').innerHTML = list.length ? list.map(function (s) {
+            return '<button type="button" class="pick' + (picked.shelter && picked.shelter.key === s.key ? ' on' : '') + '" data-key="' + esc(s.key) + '">' +
+                '<b>' + esc(s.name) + '</b><small>' + esc(s.addr) + ' · 공고 ' + s.n + '건</small></button>';
+        }).join('') : '<p class="q-desc">찾는 보호소가 없어요.</p>';
+    }
+    if (signup) {
+        document.getElementById('role-chips').onclick = function (e) { var c = e.target.closest('[data-role]'); if (c) setRole(c.dataset.role); };
+        document.getElementById('f-shelter-q').oninput = drawShelters;
+        document.getElementById('shelter-list').onclick = function (e) {
+            var b = e.target.closest('.pick');
+            if (!b) return;
+            picked.shelter = shelterOptions().find(function (s) { return s.key === b.dataset.key; });
+            drawShelters();
+        };
+        setRole(picked.role);
+    }
+
+    function submit() {
+        var err = document.getElementById('f-error');
+        var body = { email: document.getElementById('f-email').value, password: document.getElementById('f-pw').value };
+        if (signup) {
+            body.role = picked.role;
+            body.name = document.getElementById('f-name').value;
+            body.phone = document.getElementById('f-phone').value;
+            if (picked.role === 'shelter') {
+                if (!picked.shelter) { err.textContent = '보호소를 골라 주세요'; return; }
+                body.shelterKey = picked.shelter.key;
+                body.shelterName = picked.shelter.name;
+            }
+        }
+        var btn = document.getElementById('f-submit');
+        btn.disabled = true;
+        err.textContent = '';
+        api('POST', signup ? '/api/signup' : '/api/login', body).then(function (res) {
+            setAuth(res);
+            toast((signup ? '가입했어요. ' : '') + res.user.name + '님 반가워요');
+            if (then && (!role || res.user.role === role)) then();
+            else if (res.user.role === 'shelter') renderShelter('interests');
+            else renderHome();
+        }).catch(function (e) { err.textContent = e.message; btn.disabled = false; });
+    }
+    document.getElementById('f-submit').onclick = submit;
+    app.querySelectorAll('input[type=email], input[type=password]').forEach(function (i) {
+        i.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+    });
+}
+
+function renderAccount() {
+    var u = me();
+    if (!u) { renderAuth('login'); return; }
+    app.innerHTML = '<section class="screen"><p class="part">내 계정</p><h1>' + esc(u.name) + '님</h1>' +
+        '<dl class="account"><dt>계정</dt><dd>' + (u.role === 'shelter' ? '보호소 담당자' : '입양 희망자') + '</dd>' +
+        '<dt>이메일</dt><dd>' + esc(u.email) + '</dd>' +
+        (u.phone ? '<dt>연락처</dt><dd>' + esc(u.phone) + '</dd>' : '') +
+        (u.role === 'shelter' ? '<dt>보호소</dt><dd>' + esc(u.shelterName) + '</dd>' : '') + '</dl>' +
+        '<div class="nav">' + (u.role === 'shelter' ?
+            '<button type="button" class="btn" data-go="shelter">보호소 화면</button>' :
+            '<button type="button" class="btn" id="acc-matches">내 매칭</button>') +
+        '<button type="button" class="btn ghost" data-go="community">커뮤니티</button></div>' +
+        '<button type="button" class="link" id="acc-logout">로그아웃</button></section>';
+    if (u.role !== 'shelter') document.getElementById('acc-matches').onclick = renderMatches;
+    document.getElementById('acc-logout').onclick = logout;
+}
+
+// ---------- 입양 관심 보내기 (입양 희망자 → 보호소) ----------
+function loadMine() {
+    var u = me();
+    if (!u || u.role !== 'adopter') return Promise.resolve();
+    return Promise.all([api('GET', '/api/interests/mine'), api('GET', '/api/surveys/mine')]).then(function (r) {
+        state.myInterests = {};
+        r[0].forEach(function (i) { state.myInterests[i.animalId] = i; });
+        state.mySurveys = {};
+        r[1].forEach(function (s) { state.mySurveys[s.animalId] = s; });
+    }).catch(function () { /* 서버가 안 되면 버튼만 보인다 */ });
+}
+
+var WALK_TEXT = ['30분 미만', '30분~1시간', '1시간 이상'];
+function interestSummary(r) {
+    var p = state.profile;
+    var level = readinessLevel(p);
+    return {
+        matchScore: r.match.score,
+        parts: r.match.parts.map(function (x) { return { label: x.label, got: x.got, max: x.max }; }),
+        readiness: { like: '준비됨', view: '일부 준비 필요', guide: '준비 필요' }[level],
+        ready: READY_ITEMS.map(function (it) { return { label: it.label, answer: p[it.key] }; }),
+        life: {
+            purpose: p.purpose, house: p.house, awayHours: p.awayHours, walk: WALK_TEXT[p.walk],
+            firstTime: p.firstTime ? '처음 키워요' : '키워 본 적 있어요', otherPet: p.otherPet
+        },
+        km: r.km === null ? null : Math.round(r.km * 10) / 10
+    };
+}
+function animalSummary(pet) {
+    return { kindName: pet.kindName, species: pet.species, age: pet.age, sex: pet.sex, kg: pet.kg, photo: pet.photo, careNm: pet.careNm, noticeNo: pet.raw.noticeNo || null };
+}
+
+// 매칭 창과 내 매칭에서: 보호소에 보내기 / 보낸 상태
+function interestBoxHtml(r) {
+    return '<div class="interest-box" data-id="' + esc(r.pet.id) + '"></div>';
+}
+function fillInterestBoxes(rows) {
+    document.querySelectorAll('.interest-box').forEach(function (box) {
+        var r = rows.find(function (x) { return x.pet.id === box.dataset.id; });
+        if (r) drawInterest(box, r);
+    });
+}
+function drawInterest(box, r) {
+    var u = me();
+    if (u && u.role === 'shelter') { box.innerHTML = ''; return; }
+    var sent = state.myInterests && state.myInterests[r.pet.id];
+    if (sent) {
+        box.innerHTML = '<div class="sent"><p><b>보호소에 입양 관심을 보냈어요</b> · ' + dateText(sent.createdAt) + '</p>' +
+            '<p>보호소 상태: <span class="status s-' + sent.status + '">' + STATUS_TEXT[sent.status] + '</span></p>' +
+            '<button type="button" class="link" data-act="cancel">보낸 신청 취소</button></div>';
+        box.querySelector('[data-act=cancel]').onclick = function () {
+            api('DELETE', '/api/interests/' + sent.id).then(function () {
+                delete state.myInterests[r.pet.id];
+                toast('신청을 취소했어요');
+                drawInterest(box, r);
+            }).catch(function (e) { toast(e.message); });
+        };
+        return;
+    }
+    box.innerHTML = '<button type="button" class="btn" data-act="open">보호소에 입양 관심 보내기</button>' +
+        '<p class="q-desc">보호소가 내 설문 요약과 메시지를 보고 연락할 수 있어요. 입양 신청은 아니에요.</p>';
+    box.querySelector('[data-act=open]').onclick = function () {
+        requireLogin('adopter', function () {
+            loadMine().then(function () {
+                // 로그인 화면을 거쳤으면 원래 화면으로 돌아와서 연다
+                if (!document.body.contains(box)) { renderMatches(); return; }
+                if (state.myInterests && state.myInterests[r.pet.id]) { drawInterest(box, r); return; }
+                drawInterestForm(box, r);
+            });
+        });
+    };
+}
+function drawInterestForm(box, r) {
+    var s = interestSummary(r);
+    box.innerHTML = '<div class="interest-form">' +
+        '<p class="fit-title">' + esc(r.pet.careNm) + '에 보내는 내용</p>' +
+        '<ul class="fit"><li>이름: ' + esc(me().name) + '</li><li>매칭 점수 ' + s.matchScore + '점, 준비 확인: ' + s.readiness + '</li>' +
+        '<li>생활: ' + esc([s.life.house, '외출 ' + s.life.awayHours + '시간', '산책 ' + s.life.walk, s.life.firstTime].join(' · ')) + '</li></ul>' +
+        '<label class="field">보호소에 남길 말 (선택)<textarea id="i-msg" maxlength="500" rows="3" placeholder="예: 주말에 가족과 함께 방문하고 싶어요"></textarea></label>' +
+        '<label class="check"><input type="checkbox" id="i-share"> 보호소가 내 이메일' + (me().phone ? '과 연락처' : '') + '를 보고 연락해도 좋아요</label>' +
+        '<p class="form-error" id="i-error" role="alert"></p>' +
+        '<div class="row-btns"><button type="button" class="btn" data-act="send">보내기</button><button type="button" class="btn ghost" data-act="back">취소</button></div></div>';
+    box.querySelector('[data-act=back]').onclick = function () { drawInterest(box, r); };
+    box.querySelector('[data-act=send]').onclick = function () {
+        var btn = this;
+        btn.disabled = true;
+        api('POST', '/api/interests', {
+            animalId: r.pet.id, shelterKey: shelterKeyOf(r.pet), animal: animalSummary(r.pet), summary: s,
+            message: box.querySelector('#i-msg').value, shareContact: box.querySelector('#i-share').checked
+        }).then(function () { return loadMine(); }).then(function () {
+            toast('보호소에 보냈어요');
+            drawInterest(box, r);
+        }).catch(function (e) { box.querySelector('#i-error').textContent = e.message; btn.disabled = false; });
+    };
+}
+
+// ---------- 성격 궁금해요 → 보호소에 모인다 (누가 눌렀는지는 보내지 않는다) ----------
+function sendCurious(pet) {
+    return api('POST', '/api/curious', { animalId: pet.id, shelterKey: shelterKeyOf(pet), clientId: clientId(), animal: animalSummary(pet) });
+}
+
+// ---------- 보호소 담당자가 쓴 성격 → 카드에 "보호소 작성"으로 ----------
+function withNote(pet, note) {
+    var q = normalizeAnimal(Object.assign({}, pet.raw, { shelterTags: note.tags }), new Date());
+    q.lat = pet.lat;
+    q.lng = pet.lng;
+    q.shelterMemo = note.memo;
+    return q;
+}
+function loadNotes() {
+    return api('GET', '/api/notes').then(function (list) {
+        state.notes = {};
+        list.forEach(function (n) { state.notes[n.animalId] = n; });
+        state.pets = state.pets.map(function (p) { return state.notes[p.id] ? withNote(p, state.notes[p.id]) : p; });
+    }).catch(function () { state.notes = state.notes || {}; });
+}
+
+// ---------- 보호소 화면 ----------
+function renderShelter(tab) {
+    var u = me();
+    app.innerHTML = '<section class="screen"><p class="part">보호소 화면</p><h1>' + esc(u.shelterName) + '</h1>' +
+        '<div class="tabs">' +
+        '<button type="button" class="tab' + (tab === 'interests' ? ' on' : '') + '" data-tab="interests">입양 희망자</button>' +
+        '<button type="button" class="tab' + (tab === 'curious' ? ' on' : '') + '" data-tab="curious">성격 궁금해요</button>' +
+        '<button type="button" class="tab' + (tab === 'notes' ? ' on' : '') + '" data-tab="notes">성격 입력</button></div>' +
+        '<div id="shelter-body"><p class="q-desc">불러오는 중…</p></div></section>';
+    app.querySelector('.tabs').onclick = function (e) { var t = e.target.closest('[data-tab]'); if (t) renderShelter(t.dataset.tab); };
+    var body = document.getElementById('shelter-body');
+    var draw = { interests: drawShelterInterests, curious: drawShelterCurious, notes: drawShelterNotes }[tab];
+    draw(body).catch(function (e) { body.innerHTML = '<p class="form-error">' + esc(e.message) + '</p>'; });
+}
+
+function drawShelterInterests(body) {
+    return api('GET', '/api/shelter/interests').then(function (list) {
+        if (!list.length) { body.innerHTML = '<p class="q-desc">아직 입양 관심을 보낸 사람이 없어요. 사용자가 이 보호소 아이에게 좋아요를 누르고 "보호소에 입양 관심 보내기"를 하면 여기에 보여요.</p>'; return; }
+        body.innerHTML = '<p class="q-desc">입양 희망자 ' + list.length + '명. 설문은 본인이 답한 내용이라, 상담에서 다시 확인해 주세요.</p>' + list.map(function (i) {
+            var a = i.animal || {}, s = i.summary || {}, l = s.life || {};
+            var contact = i.adopter.email ? esc(i.adopter.email) + (i.adopter.phone ? ' · ' + esc(i.adopter.phone) : '') : '연락처 비공개 (사용자가 동의하지 않음)';
+            return '<article class="request">' +
+                '<div class="request-head">' + (a.photo ? '<img src="' + esc(a.photo) + '" alt="" class="thumb">' : '<span class="thumb"></span>') +
+                '<div><p class="request-animal">' + esc(a.kindName || '') + (a.age === null || a.age === undefined ? '' : ' · ' + (a.age === 0 ? '1살 미만' : a.age + '살')) + ' · ' + esc(a.sex || '') + '</p>' +
+                '<p class="q-desc">' + (a.noticeNo ? esc(a.noticeNo) + ' · ' : '') + dateText(i.createdAt) + ' 신청</p></div></div>' +
+                '<p><b>' + esc(i.adopter.name) + '</b> · ' + contact + '</p>' +
+                '<p>매칭 점수 <b>' + esc(s.matchScore) + '점</b> · 준비 확인 <b>' + esc(s.readiness || '') + '</b>' + (s.km === null || s.km === undefined ? '' : ' · 보호소까지 약 ' + s.km + 'km') + '</p>' +
+                '<p class="q-desc">' + esc([l.purpose, l.house, '외출 ' + l.awayHours + '시간', '산책 ' + l.walk, l.firstTime, '함께 사는 동물 ' + l.otherPet].filter(Boolean).join(' · ')) + '</p>' +
+                '<details><summary>준비 확인 답 보기</summary><ul class="fit">' + (s.ready || []).map(function (x) { return '<li>' + esc(x.label) + ': ' + esc(x.answer || '답 없음') + '</li>'; }).join('') + '</ul></details>' +
+                (i.message ? '<blockquote>' + esc(i.message) + '</blockquote>' : '') +
+                '<label class="field inline">진행 상태 <select data-id="' + i.id + '">' + Object.keys(STATUS_TEXT).map(function (k) {
+                    return '<option value="' + k + '"' + (i.status === k ? ' selected' : '') + '>' + STATUS_TEXT[k] + '</option>';
+                }).join('') + '</select></label></article>';
+        }).join('');
+        body.querySelectorAll('select[data-id]').forEach(function (sel) {
+            sel.onchange = function () {
+                api('PATCH', '/api/shelter/interests/' + sel.dataset.id, { status: sel.value })
+                    .then(function () { toast('상태를 "' + STATUS_TEXT[sel.value] + '"(으)로 바꿨어요'); })
+                    .catch(function (e) { toast(e.message); });
+            };
+        });
+    });
+}
+
+function drawShelterCurious(body) {
+    return api('GET', '/api/shelter/curious').then(function (list) {
+        if (!list.length) { body.innerHTML = '<p class="q-desc">아직 요청이 없어요. 성격 정보가 없는 카드에서 사용자가 "성격 궁금해요"를 누르면 여기에 모여요.</p>'; return; }
+        body.innerHTML = '<p class="q-desc">사용자들이 성격을 궁금해한 아이예요. 성격을 적어 주면 카드에 "보호소 작성"으로 가장 먼저 보여요.</p>' +
+            '<ul class="places">' + list.map(function (c) {
+                var a = c.animal || {};
+                return '<li><b>' + esc(a.kindName || c.animalId) + '</b>' + (a.age === null || a.age === undefined ? '' : ' · ' + (a.age === 0 ? '1살 미만' : a.age + '살')) +
+                    ' · <b class="count">' + c.count + '명</b>이 궁금해해요 <button type="button" class="link" data-note="' + esc(c.animalId) + '">성격 입력</button></li>';
+            }).join('') + '</ul>';
+        body.querySelectorAll('[data-note]').forEach(function (b) {
+            b.onclick = function () { state.noteFocus = b.dataset.note; renderShelter('notes'); };
+        });
+    });
+}
+
+function drawShelterNotes(body) {
+    var u = me();
+    var mine = state.pets.filter(function (p) { return shelterKeyOf(p) === u.shelterKey; });
+    var tags = TRAIT_WORDS.map(function (t) { return t.tag; });
+    if (state.noteFocus) mine.sort(function (a, b) { return (b.id === state.noteFocus) - (a.id === state.noteFocus); });
+    if (!mine.length) {
+        body.innerHTML = '<p class="q-desc">지금 불러온 공고(최근 ' + state.pets.length + '건)에 이 보호소 아이가 없어요.</p>';
+        return Promise.resolve();
+    }
+    body.innerHTML = '<p class="q-desc">담당자가 아는 성격을 골라 주세요. 카드에 "보호소 작성"으로 공고 문구보다 먼저 보이고, 매칭 점수 계산에도 쓰여요.</p>' +
+        mine.map(function (p) {
+            var note = (state.notes || {})[p.id] || { tags: [], memo: '' };
+            return '<article class="request note-edit" data-id="' + esc(p.id) + '">' +
+                '<div class="request-head">' + (p.photo ? '<img src="' + esc(p.photo) + '" alt="" class="thumb">' : '<span class="thumb"></span>') +
+                '<div><p class="request-animal">' + esc(p.kindName) + ' · ' + (p.age === null ? '' : (p.age === 0 ? '1살 미만' : p.age + '살')) + ' · ' + esc(p.sex) + '</p>' +
+                '<p class="q-desc">공고 특징: ' + esc(p.specialMark || '없음') + '</p></div></div>' +
+                '<div class="chips small">' + tags.map(function (t) {
+                    return '<button type="button" class="chip' + (note.tags.indexOf(t) >= 0 ? ' on' : '') + '" data-tag="' + esc(t) + '">' + esc(t) + '</button>';
+                }).join('') + '</div>' +
+                '<label class="field">메모 (선택, 카드에 그대로 보여요)<input type="text" maxlength="300" class="note-memo" value="' + esc(note.memo || '') + '" placeholder="예: 산책할 때 줄을 잘 따라요"></label>' +
+                '<button type="button" class="btn ghost" data-act="save">저장</button></article>';
+        }).join('');
+    state.noteFocus = null;
+    body.querySelectorAll('.note-edit').forEach(function (card) {
+        card.querySelector('.chips').onclick = function (e) { var c = e.target.closest('[data-tag]'); if (c) c.classList.toggle('on'); };
+        card.querySelector('[data-act=save]').onclick = function () {
+            var pet = state.pets.find(function (p) { return p.id === card.dataset.id; });
+            var picked = Array.prototype.map.call(card.querySelectorAll('.chip.on'), function (c) { return c.dataset.tag; });
+            var memo = card.querySelector('.note-memo').value;
+            api('PUT', '/api/shelter/notes/' + encodeURIComponent(pet.id), { shelterKey: shelterKeyOf(pet), tags: picked, memo: memo }).then(function () {
+                state.notes = state.notes || {};
+                if (picked.length || memo.trim()) state.notes[pet.id] = { animalId: pet.id, tags: picked, memo: memo.trim(), shelterName: u.shelterName };
+                else delete state.notes[pet.id];
+                state.pets = state.pets.map(function (p) {
+                    if (p.id !== pet.id) return p;
+                    return state.notes[p.id] ? withNote(p, state.notes[p.id]) : withNote(p, { tags: [], memo: null });
+                });
+                toast('저장했어요. 카드에 바로 보여요');
+            }).catch(function (e) { toast(e.message); });
+        };
+    });
+    return Promise.resolve();
+}
+
+// ---------- 커뮤니티 ----------
+function renderCommunity(kind) {
+    app.innerHTML = '<section class="screen"><p class="part">커뮤니티</p><h1>입양 이야기</h1>' +
+        '<div class="stats" id="stats"></div>' +
+        '<div class="tabs">' + ['all', 'review', 'question', 'free'].map(function (k) {
+            return '<button type="button" class="tab' + (kind === k ? ' on' : '') + '" data-kind="' + k + '">' + (k === 'all' ? '전체' : KIND_TEXT[k]) + '</button>';
+        }).join('') + '</div>' +
+        '<button type="button" class="btn" id="write">글쓰기</button>' +
+        '<div id="posts"><p class="q-desc">불러오는 중…</p></div></section>';
+    app.querySelector('.tabs').onclick = function (e) { var t = e.target.closest('[data-kind]'); if (t) renderCommunity(t.dataset.kind); };
+    document.getElementById('write').onclick = function () { requireLogin(null, function () { renderWrite(kind === 'all' ? 'review' : kind); }); };
+    drawStats(document.getElementById('stats'));
+    api('GET', '/api/posts' + (kind === 'all' ? '' : '?kind=' + kind)).then(function (list) {
+        var box = document.getElementById('posts');
+        if (!box) return;
+        box.innerHTML = list.length ? list.map(function (p) {
+            return '<button type="button" class="post-row" data-post="' + p.id + '"><span class="pill">' + KIND_TEXT[p.kind] + '</span>' +
+                '<b>' + esc(p.title) + '</b><small>' + esc(p.preview) + '</small>' +
+                '<small class="meta">' + esc(p.author) + ' · ' + dateText(p.createdAt) + (p.comments ? ' · 댓글 ' + p.comments : '') + '</small></button>';
+        }).join('') : '<p class="q-desc">아직 글이 없어요. 첫 글을 남겨 주세요.</p>';
+        box.onclick = function (e) { var r = e.target.closest('[data-post]'); if (r) renderPost(+r.dataset.post); };
+    }).catch(function (e) { document.getElementById('posts').innerHTML = '<p class="form-error">' + esc(e.message) + '</p>'; });
+}
+
+// 만족도 통계: 매칭 점수가 높을수록 만족도도 높은지 (배점 검증)
+function drawStats(box) {
+    api('GET', '/api/surveys/summary').then(function (s) {
+        if (!box || !document.body.contains(box)) return;
+        box.innerHTML = '<p class="fit-title">매칭 점수 검증 · 만족도 응답 ' + s.count + '개</p>' +
+            (s.count ? '<table class="band-table">' + s.bands.map(function (b) {
+                return '<tr><th>매칭 ' + b.band + '점</th><td>' + (b.n ? '평균 만족도 <b>' + b.avg + '</b> / 5' : '응답 없음') + '</td><td class="q-desc">' + b.n + '명</td></tr>';
+            }).join('') + '</table>' +
+                (s.offItems.length ? '<p class="q-desc">실제와 가장 달랐던 항목: ' + s.offItems.slice(0, 3).map(function (o) { return esc(o.item) + ' ' + o.n + '명'; }).join(', ') + '</p>' : '') :
+                '<p class="q-desc">아직 응답이 없어요. 아이를 만난 뒤 "내 매칭"에서 만족도를 남기면 여기에 모여, 매칭 점수 배점이 맞는지 확인하는 데 쓰여요.</p>');
+    }).catch(function () { box.innerHTML = ''; });
+}
+
+function renderWrite(kind) {
+    app.innerHTML = '<section class="screen"><p class="part">커뮤니티 · 글쓰기</p><h1>이야기 남기기</h1>' +
+        '<div class="chips" id="w-kind">' + Object.keys(KIND_TEXT).map(function (k) {
+            return '<button type="button" class="chip' + (k === kind ? ' on' : '') + '" data-kind="' + k + '">' + KIND_TEXT[k] + '</button>';
+        }).join('') + '</div>' +
+        '<label class="field">제목<input type="text" id="w-title" maxlength="80"></label>' +
+        '<label class="field">내용<textarea id="w-body" rows="8" maxlength="3000"></textarea></label>' +
+        '<p class="q-desc">다른 사람의 연락처나 개인 정보는 적지 말아 주세요.</p>' +
+        '<p class="form-error" id="w-error" role="alert"></p>' +
+        '<div class="nav"><button type="button" class="btn ghost" id="w-cancel">취소</button><button type="button" class="btn" id="w-submit">올리기</button></div></section>';
+    var picked = kind;
+    document.getElementById('w-kind').onclick = function (e) {
+        var c = e.target.closest('[data-kind]');
+        if (!c) return;
+        picked = c.dataset.kind;
+        this.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('on', x === c); });
+    };
+    document.getElementById('w-cancel').onclick = function () { renderCommunity('all'); };
+    document.getElementById('w-submit').onclick = function () {
+        var btn = this;
+        btn.disabled = true;
+        api('POST', '/api/posts', { kind: picked, title: document.getElementById('w-title').value, body: document.getElementById('w-body').value })
+            .then(function (res) { toast('올렸어요'); renderPost(res.id); })
+            .catch(function (e) { document.getElementById('w-error').textContent = e.message; btn.disabled = false; });
+    };
+}
+
+function renderPost(id) {
+    app.innerHTML = '<section class="screen"><p class="q-desc">불러오는 중…</p></section>';
+    api('GET', '/api/posts/' + id).then(function (p) {
+        var u = me();
+        app.innerHTML = '<section class="screen"><button type="button" class="link" id="p-back">← 커뮤니티</button>' +
+            '<p class="part">' + KIND_TEXT[p.kind] + '</p><h1>' + esc(p.title) + '</h1>' +
+            '<p class="q-desc">' + esc(p.author) + ' · ' + dateText(p.createdAt) + '</p>' +
+            '<div class="post-body">' + esc(p.body) + '</div>' +
+            (u && u.id === p.userId ? '<button type="button" class="link" id="p-del">글 지우기</button>' : '') +
+            '<p class="fit-title">댓글 ' + p.comments.length + '</p>' +
+            '<ul class="comments">' + p.comments.map(function (c) {
+                return '<li><b>' + esc(c.author) + '</b> <small>' + dateText(c.createdAt) + '</small>' +
+                    (u && u.id === c.userId ? ' <button type="button" class="link" data-del="' + c.id + '">지우기</button>' : '') +
+                    '<p>' + esc(c.body) + '</p></li>';
+            }).join('') + '</ul>' +
+            (u ? '<label class="field">댓글<textarea id="c-body" rows="2" maxlength="1000"></textarea></label>' +
+                '<button type="button" class="btn ghost" id="c-submit">댓글 달기</button>' :
+                '<button type="button" class="btn ghost" id="c-login">로그인하고 댓글 달기</button>') + '</section>';
+        document.getElementById('p-back').onclick = function () { renderCommunity('all'); };
+        var del = document.getElementById('p-del');
+        if (del) del.onclick = function () {
+            api('DELETE', '/api/posts/' + id).then(function () { toast('글을 지웠어요'); renderCommunity('all'); }).catch(function (e) { toast(e.message); });
+        };
+        app.querySelectorAll('[data-del]').forEach(function (b) {
+            b.onclick = function () { api('DELETE', '/api/comments/' + b.dataset.del).then(function () { renderPost(id); }).catch(function (e) { toast(e.message); }); };
+        });
+        if (u) document.getElementById('c-submit').onclick = function () {
+            api('POST', '/api/posts/' + id + '/comments', { body: document.getElementById('c-body').value })
+                .then(function () { renderPost(id); }).catch(function (e) { toast(e.message); });
+        };
+        else document.getElementById('c-login').onclick = function () { renderAuth('login', function () { renderPost(id); }); };
+    }).catch(function (e) { app.innerHTML = '<section class="screen"><p class="form-error">' + esc(e.message) + '</p></section>'; });
+}
+
+// ---------- 만족도 (내 매칭에서, 아이를 만난 뒤) ----------
+function surveyBoxHtml(r) { return '<div class="survey-box" data-id="' + esc(r.pet.id) + '"></div>'; }
+function fillSurveyBoxes(rows) {
+    document.querySelectorAll('.survey-box').forEach(function (box) {
+        var r = rows.find(function (x) { return x.pet.id === box.dataset.id; });
+        if (r) drawSurvey(box, r);
+    });
+}
+function drawSurvey(box, r) {
+    var u = me();
+    if (u && u.role === 'shelter') { box.innerHTML = ''; return; }
+    var done = state.mySurveys && state.mySurveys[r.pet.id];
+    box.innerHTML = '<p class="fit-title">만난 뒤 어땠나요?</p>' + (done ?
+        '<p>남긴 만족도 <b>' + '★'.repeat(done.satisfaction) + '☆'.repeat(5 - done.satisfaction) + '</b> · ' + STAGE_TEXT[done.stage] +
+        (done.offItem ? ' · 가장 달랐던 항목: ' + esc(done.offItem) : '') + '</p><button type="button" class="link" data-act="edit">고치기</button>' :
+        '<p class="q-desc">만족도를 남기면 매칭 점수가 실제로 잘 맞는지 확인하는 데 쓰여요. 개인 정보 없이 점수와 만족도만 모아서 보여 줘요.</p>' +
+        '<button type="button" class="btn ghost" data-act="edit">만족도 남기기</button>');
+    box.querySelector('[data-act=edit]').onclick = function () {
+        requireLogin('adopter', function () {
+            loadMine().then(function () {
+                if (!document.body.contains(box)) { renderMatches(); return; }
+                drawSurveyForm(box, r, state.mySurveys && state.mySurveys[r.pet.id]);
+            });
+        });
+    };
+}
+function drawSurveyForm(box, r, prev) {
+    var pick = { stage: prev ? prev.stage : null, sat: prev ? prev.satisfaction : null, off: prev ? prev.offItem : null };
+    var items = r.match.parts.map(function (p) { return p.label; });
+    box.innerHTML = '<p class="fit-title">만난 뒤 어땠나요?</p>' +
+        '<p class="q-label">어디까지 했나요?</p><div class="chips small" data-pick="stage">' + Object.keys(STAGE_TEXT).map(function (k) {
+            return '<button type="button" class="chip' + (pick.stage === k ? ' on' : '') + '" data-v="' + k + '">' + STAGE_TEXT[k] + '</button>';
+        }).join('') + '</div>' +
+        '<p class="q-label">이 아이와 얼마나 잘 맞았나요?</p><div class="chips small" data-pick="sat">' + [1, 2, 3, 4, 5].map(function (n) {
+            return '<button type="button" class="chip' + (pick.sat === n ? ' on' : '') + '" data-v="' + n + '">' + n + (n === 1 ? ' 전혀' : n === 5 ? ' 아주 잘' : '') + '</button>';
+        }).join('') + '</div>' +
+        '<p class="q-label">매칭 점수 항목 중 실제와 가장 달랐던 것</p><div class="chips small" data-pick="off">' + items.concat(['없음']).map(function (it) {
+            return '<button type="button" class="chip' + ((pick.off || '없음') === it && (prev || it !== '없음') ? ' on' : '') + '" data-v="' + esc(it) + '">' + esc(it) + '</button>';
+        }).join('') + '</div>' +
+        '<label class="field">한마디 (선택)<textarea class="s-comment" rows="2" maxlength="500">' + esc(prev && prev.comment || '') + '</textarea></label>' +
+        '<p class="form-error" role="alert"></p>' +
+        '<div class="row-btns"><button type="button" class="btn" data-act="send">저장</button><button type="button" class="btn ghost" data-act="back">취소</button></div>';
+    box.querySelectorAll('[data-pick]').forEach(function (group) {
+        group.onclick = function (e) {
+            var c = e.target.closest('[data-v]');
+            if (!c) return;
+            group.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('on', x === c); });
+            var k = group.dataset.pick;
+            pick[k] = k === 'sat' ? +c.dataset.v : c.dataset.v;
+        };
+    });
+    box.querySelector('[data-act=back]').onclick = function () { drawSurvey(box, r); };
+    box.querySelector('[data-act=send]').onclick = function () {
+        var err = box.querySelector('.form-error');
+        if (!pick.stage || !pick.sat) { err.textContent = '진행 단계와 만족도를 골라 주세요'; return; }
+        api('POST', '/api/surveys', {
+            animalId: r.pet.id, stage: pick.stage, satisfaction: pick.sat, matchScore: r.match.score,
+            parts: r.match.parts.map(function (p) { return { label: p.label, got: p.got, max: p.max }; }),
+            offItem: pick.off && pick.off !== '없음' ? pick.off : null, comment: box.querySelector('.s-comment').value
+        }).then(function () { return loadMine(); }).then(function () {
+            toast('고마워요. 매칭 점수 검증에 쓸게요');
+            if (pick.stage === 'adopted') startPlan(r.pet.id, false);
+            renderMatches();
+        }).catch(function (e) { err.textContent = e.message; });
+    };
+}
+
+// ---------- 첫 30일 플랜 (입양한 날부터 날짜별 할 일, 이 브라우저에 저장) ----------
+var PLAN = [
+    [0, '첫날', '조용한 곳에 잠자리·물·화장실을 마련하고, 보호소에서 먹던 사료를 그대로 줘요'],
+    [1, '1~3일', '억지로 안거나 만지지 말고, 스스로 다가올 때까지 기다려요'],
+    [3, '3일', '밥·산책·잠자는 시간을 매일 같은 시간으로 맞춰요'],
+    [7, '7일', '가까운 동물병원에서 첫 건강검진을 받아요 (아래 "입양 후 가까운 곳" 참고)'],
+    [14, '14일', '산책·놀이 시간을 조금씩 늘리고, 이름 부르기·앉아 같은 기본 훈련을 시작해요'],
+    [21, '21일', '혼자 있는 시간을 짧게부터 연습해요 (분리불안 예방)'],
+    [30, '30일', '동물등록: 2개월령 이상 개는 데려온 날부터 30일 안에 해야 해요 (고양이는 선택)'],
+    [30, '30일', '한 달 후기: 위에서 만족도를 다시 남겨 주세요'],
+    [180, '6개월 안', '입양비 지원 신청 (지역마다 조건이 달라요)']
+];
+function planOf(id) { return (load('plan') || {})[id] || null; }
+function savePlan(id, plan) { var all = load('plan') || {}; if (plan) all[id] = plan; else delete all[id]; save('plan', all); }
+function startPlan(id, rerender) {
+    var d = new Date();
+    savePlan(id, { adoptedAt: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), done: [] });
+    if (rerender) renderMatches();
+}
+function planBoxHtml(r) {
+    var plan = planOf(r.pet.id);
+    if (!plan) {
+        return '<div class="plan-box"><p class="fit-title">첫 30일 플랜</p><p class="q-desc">입양했다면 오늘부터 날짜별로 할 일을 알려 드려요.</p>' +
+            '<button type="button" class="btn ghost" data-plan-start="' + esc(r.pet.id) + '">입양했어요 · 플랜 시작</button></div>';
+    }
+    var start = new Date(plan.adoptedAt + 'T00:00:00');
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var day = Math.round((today - start) / 864e5);
+    return '<div class="plan-box"><p class="fit-title">첫 30일 플랜 · 입양 ' + (day >= 0 ? 'D+' + day : '') + '</p>' +
+        '<p class="q-desc">' + plan.adoptedAt.replace(/-/g, '.') + ' 입양</p><ul class="plan-list">' + PLAN.map(function (p, i) {
+            var due = new Date(start.getTime() + p[0] * 864e5);
+            var done = plan.done.indexOf(i) >= 0;
+            var cls = done ? 'done' : (day > p[0] ? 'late' : (day >= p[0] - 1 ? 'now' : ''));
+            return '<li class="' + cls + '"><label><input type="checkbox" data-plan="' + esc(r.pet.id) + '" data-i="' + i + '"' + (done ? ' checked' : '') + '>' +
+                '<b>' + p[1] + '</b> <small>' + (due.getMonth() + 1) + '/' + due.getDate() + '</small> ' + esc(p[2]) + '</label></li>';
+        }).join('') + '</ul><button type="button" class="link" data-plan-stop="' + esc(r.pet.id) + '">플랜 지우기</button></div>';
+}
+document.addEventListener('click', function (e) {
+    var s = e.target.closest('[data-plan-start]');
+    if (s) { startPlan(s.dataset.planStart, true); return; }
+    var x = e.target.closest('[data-plan-stop]');
+    if (x) { savePlan(x.dataset.planStop, null); renderMatches(); }
+});
+document.addEventListener('change', function (e) {
+    var c = e.target.closest('[data-plan]');
+    if (!c) return;
+    var plan = planOf(c.dataset.plan);
+    var i = +c.dataset.i;
+    plan.done = plan.done.filter(function (x) { return x !== i; });
+    if (c.checked) plan.done.push(i);
+    savePlan(c.dataset.plan, plan);
+    c.closest('li').className = c.checked ? 'done' : '';
+});
+
+renderTopNav();
+// 로그인 상태가 아직 유효한지 확인 (다른 기기에서 로그아웃했거나 만료됐으면 풀린다)
+if (auth) api('GET', '/api/me').then(function (r) { auth.user = r.user; save('auth', auth); renderTopNav(); }).catch(function () { /* 401이면 api()가 풀어 준다 */ });

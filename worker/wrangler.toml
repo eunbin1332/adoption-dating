@@ -6,3 +6,4 @@ compatibility_date = "2026-11-01"
 # 가까운 지역(예: 홍콩)에서는 Gemini가 "지원하지 않는 위치"로 막아서, 미국 지역에서 실행한다
 [placement]
 region = "aws:us-east-1"
+

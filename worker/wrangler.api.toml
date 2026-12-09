@@ -1,0 +1,11 @@
+# 회원·입양 관심·커뮤니티·만족도·보호소 성격 메모 API (데이터베이스와 가까운 곳에서 실행)
+# 배포: npx wrangler deploy -c wrangler.api.toml
+# AI 자기소개 서버(wrangler.toml)는 Gemini 지역 제한 때문에 미국에서 따로 돈다
+name = "adoption-dating-api"
+main = "api.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "adoption-dating-db"
+database_id = "771edbb1-9872-448d-bd38-5c15b005be96"

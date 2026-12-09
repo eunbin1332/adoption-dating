@@ -19,5 +19,8 @@ window.CONFIG = {
     geminiKey: '',
 
     // AI 자기소개 중계 서버 (Cloudflare Workers, 코드는 worker/). Gemini 키는 서버에만 있다
-    aiProxy: 'https://adoption-dating-ai.eunbin1332.workers.dev'
+    aiProxy: 'https://adoption-dating-ai.eunbin1332.workers.dev',
+
+    // 회원·입양 관심·커뮤니티·만족도 서버 (Cloudflare Workers + D1, 코드는 worker/api.js)
+    apiUrl: 'https://adoption-dating-api.eunbin1332.workers.dev'
 };

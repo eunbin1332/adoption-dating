@@ -71,7 +71,7 @@ function aiPrompt(pet) {
         '1. 공고에 적힌 내용만 쓴다. 성격, 건강, 버릇, 과거 이야기를 지어내지 않는다.\n' +
         '2. 특징에 성격이 없으면 성격을 말하지 않는다.\n' +
         '3. 숫자는 공고에 있는 나이와 몸무게만 쓴다.\n' +
-        '4. 특징에 건강 문제가 있으면 숨기지 않고 그대로 말한다.\n' +
+        '4. 특징에 건강 문제가 있으면 하나도 빠뜨리지 않고 모두 말한다. 건강 단어(예: 백내장, 피부병, 불편)는 공고에 적힌 그대로 쓴다.\n' +
         '5. 귀엽게 꾸미되 과장하지 않는다.\n' +
         '6. 보호소 줄임말(입소, 도포, 2두 같은 말)은 그대로 옮기지 말고, 처음 보는 사람도 알 수 있게 쉬운 말로 풀어 쓴다. 관리번호 같은 기호는 쓰지 않는다.\n' +
         '7. 특징의 항목들은 서로 따로 적힌 사실이다. "~해서", "~아서", "~때문에"처럼 원인과 결과로 잇지 않고 "~고", "~도"로 나열한다. 나쁜 예: "겁이 많아서 진드기 약을 발랐어". 좋은 예: "겁이 많아. 진드기 약도 발랐어".\n' +
@@ -94,6 +94,13 @@ function checkIntro(pet, out) {
     var markPlain = mark + ' ' + termsIn(mark).map(function (t) { return t.mean; }).join(' ');
     var health = HEALTH_WORDS.find(function (w) { return contains(intro, w) && !contains(markPlain, w); });
     if (health) return '공고에 없는 건강 정보: ' + health;
+    // 빠뜨림 검사: 공고의 건강 문장마다 그 문장의 건강 단어(또는 줄임말의 쉬운 뜻)가 소개에 들어 있어야 한다
+    var dropped = (pet.healthText ? pet.healthText.split(/,\s*/) : []).find(function (seg) {
+        var words = HEALTH_WORDS.filter(function (w) { return contains(seg, w); })
+            .concat(termsIn(seg).map(function (t) { return t.mean; }));
+        return words.length && !words.some(function (w) { return contains(intro, w); });
+    });
+    if (dropped) return '공고의 건강 정보를 빠뜨림: ' + dropped;
     var allowed = [String(pet.age), String(pet.kg), pet.age === 0 ? '1' : ''].concat(mark.match(/\d+(\.\d+)?/g) || []);
     // "3두 동시 입소"는 이 아이를 빼면 친구 2마리라서 하나 적은 수도 허용한다
     termsIn(mark).forEach(function (t) {

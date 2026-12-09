@@ -127,6 +127,11 @@ assert.ok(ai.checkIntro(calm, { intro: '안녕, 난 말티즈야. 차분해.', e
 assert.strictEqual(ai.checkIntro(nospace, { intro: '난 9살이고 6.5kg인 믹스견이야. 백내장이 있고 겁이 많으나 온순하며 뒷다리가 불편해.', evidence: ['겁이많으나온순함'] }), null, '띄어쓰기만 다른 근거는 통과');
 assert.strictEqual(ai.checkIntro(byId.S004, { intro: '안녕, 난 10살 푸들이야. 지금 피부병 치료 중이라 약을 챙겨 줘야 해.', evidence: ['피부병 치료 중'] }), null, '공고에 있는 건강 정보는 통과');
 
+// 빠뜨림 검사: 공고에 건강 문제가 있는데 소개에서 빠지면 버린다
+assert.ok(ai.checkIntro(nospace, { intro: '난 9살이고 6.5kg인 믹스견이야. 겁이 많으나 온순해.', evidence: [] }).indexOf('빠뜨림') >= 0, '백내장·뒷다리 불편을 빠뜨리면 버림');
+assert.ok(ai.checkIntro(nospace, { intro: '난 9살 믹스견이야. 백내장이 있고 겁이 많으나 온순해.', evidence: [] }).indexOf('뒷다리가불편함') >= 0, '하나만 말해도 버림');
+assert.ok(ai.checkIntro(byId.S004, { intro: '안녕, 난 10살 푸들이야. 조용한 편이야.', evidence: [] }).indexOf('빠뜨림') >= 0, '피부병 치료 중을 빠뜨리면 버림');
+
 // 보호소 줄임말: 원문은 그대로 두고 뜻만 붙인다. 긴 말이 먼저(동시입소 > 입소), "2두"는 "2마리"
 var parts = ai.explainParts('2두동시입소,진드기도포');
 assert.strictEqual(parts.map(function (p) { return p.text; }).join(''), '2두동시입소,진드기도포', '원문 글자는 그대로');
