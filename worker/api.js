@@ -60,8 +60,15 @@ function sameHash(a, b) {
     return diff === 0;
 }
 
-function publicUser(u) {
-    return { id: u.id, email: u.email, name: u.name, role: u.role, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name };
+// 관리자: 서버 비밀값 ADMIN_EMAILS(쉼표로 구분)에 있는 이메일. 데이터베이스에 따로 저장하지 않는다
+function isAdmin(u, env) {
+    return !!u && String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean).indexOf(u.email) >= 0;
+}
+function publicUser(u, env) {
+    return {
+        id: u.id, email: u.email, name: u.name, role: u.role, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name,
+        verified: u.role === 'shelter' ? u.verified : null, admin: isAdmin(u, env)
+    };
 }
 
 async function newSession(env, userId) {
@@ -82,6 +89,19 @@ async function need(request, env, role) {
     if (!user) fail(401, '로그인이 필요해요');
     if (role && user.role !== role) fail(403, role === 'shelter' ? '보호소 계정만 쓸 수 있어요' : '입양 희망자 계정만 쓸 수 있어요');
     return user;
+}
+
+// 보호소 기능을 쓰는 사람. 관리자는 ?as=보호소 로 그 보호소 화면을 읽기 전용으로 볼 수 있다
+async function shelterUser(request, env, url) {
+    const user = await need(request, env);
+    const as = url.searchParams.get('as');
+    if (as && isAdmin(user, env)) return Object.assign({}, user, { shelter_key: as, verified: 1, viewOnly: true });
+    if (user.role !== 'shelter') fail(403, '보호소 계정만 쓸 수 있어요');
+    return user;
+}
+function needVerified(user) {
+    if (user.viewOnly) fail(403, '관리자 보기에서는 바꿀 수 없어요');
+    if (user.verified !== 1) fail(403, '보호소 확인이 끝난 뒤에 쓸 수 있어요');
 }
 
 // ---------- 회원 ----------
@@ -105,7 +125,7 @@ async function signup(body, env) {
     const res = await env.DB.prepare('INSERT INTO users (email, pw_hash, pw_salt, role, name, phone, shelter_key, shelter_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(email, await hashPassword(password, salt), salt, role, name, phone, shelterKey, shelterName).run();
     const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(res.meta.last_row_id).first();
-    return { token: await newSession(env, user.id), user: publicUser(user) };
+    return { token: await newSession(env, user.id), user: publicUser(user, env) };
 }
 
 async function login(body, env) {
@@ -115,7 +135,7 @@ async function login(body, env) {
     // 계정이 없어도 같은 시간만큼 계산해서, 응답 시간으로 가입 여부를 알 수 없게 한다
     const hash = await hashPassword(password, user ? user.pw_salt : 'no-such-user');
     if (!user || !sameHash(hash, user.pw_hash)) fail(401, '이메일이나 비밀번호가 맞지 않아요');
-    return { token: await newSession(env, user.id), user: publicUser(user) };
+    return { token: await newSession(env, user.id), user: publicUser(user, env) };
 }
 
 // ---------- 입양 관심 ----------
@@ -233,7 +253,7 @@ async function route(request, env, url) {
         if (auth) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(auth[1])).run();
         return { ok: true };
     }
-    if (path === '/api/me' && method === 'GET') return { user: publicUser(await need(request, env)) };
+    if (path === '/api/me' && method === 'GET') return { user: publicUser(await need(request, env), env) };
 
     // 입양 희망자
     if (path === '/api/interests' && method === 'POST') return sendInterest(body, await need(request, env, 'adopter'), env);
@@ -249,24 +269,33 @@ async function route(request, env, url) {
 
     // 보호소
     if (path === '/api/shelter/interests' && method === 'GET') {
-        const user = await need(request, env, 'shelter');
-        return (await env.DB.prepare('SELECT i.*, u.name, u.email, u.phone FROM interests i JOIN users u ON u.id = i.user_id WHERE i.shelter_key = ? ORDER BY i.id DESC')
+        const user = await shelterUser(request, env, url);
+        // 확인 전 보호소는 입양 희망자의 이름·연락처를 볼 수 없고 건수만 안다 (가짜 계정이 개인정보를 받아 가지 못하게)
+        if (user.verified !== 1) {
+            const c = await env.DB.prepare('SELECT COUNT(*) AS n FROM interests WHERE shelter_key = ?').bind(user.shelter_key).first();
+            return { verified: user.verified, count: c.n, items: [] };
+        }
+        const items = (await env.DB.prepare('SELECT i.*, u.name, u.email, u.phone FROM interests i JOIN users u ON u.id = i.user_id WHERE i.shelter_key = ? ORDER BY i.id DESC')
             .bind(user.shelter_key).all()).results.map((r) => interestRow(r, true));
+        return { verified: 1, count: items.length, items: items, viewOnly: !!user.viewOnly };
     }
     if ((m = /^\/api\/shelter\/interests\/(\d+)$/.exec(path)) && method === 'PATCH') {
-        const user = await need(request, env, 'shelter');
+        const user = await shelterUser(request, env, url);
+        needVerified(user);
         if (STATUSES.indexOf(body.status) < 0) fail(400, '상태 값이 올바르지 않아요');
         const res = await env.DB.prepare('UPDATE interests SET status = ? WHERE id = ? AND shelter_key = ?').bind(body.status, +m[1], user.shelter_key).run();
         if (!res.meta.changes) fail(404, '우리 보호소 신청이 아니에요');
         return { ok: true };
     }
     if (path === '/api/shelter/curious' && method === 'GET') {
-        const user = await need(request, env, 'shelter');
+        const user = await shelterUser(request, env, url);
         return (await env.DB.prepare('SELECT animal_id, MAX(animal) AS animal, COUNT(*) AS n, MAX(created_at) AS last FROM curious WHERE shelter_key = ? GROUP BY animal_id ORDER BY n DESC, last DESC')
             .bind(user.shelter_key).all()).results.map((r) => ({ animalId: r.animal_id, animal: parse(r.animal), count: r.n, last: r.last }));
     }
     if ((m = /^\/api\/shelter\/notes\/([^/]{1,40})$/.exec(path)) && method === 'PUT') {
-        return putNote(decodeURIComponent(m[1]), body, await need(request, env, 'shelter'), env);
+        const user = await shelterUser(request, env, url);
+        if (user.viewOnly) fail(403, '관리자 보기에서는 바꿀 수 없어요');
+        return putNote(decodeURIComponent(m[1]), body, user, env);
     }
 
     // 누구나: 성격 궁금해요 요청, 보호소 성격 메모 읽기
@@ -279,11 +308,30 @@ async function route(request, env, url) {
     if (path === '/api/notes' && method === 'GET') {
         // ids가 없으면 최근 메모 전부 (공고 1,000건에 한 번에 붙이려고)
         const ids = (url.searchParams.get('ids') || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 200);
-        const base = 'SELECT n.animal_id, n.tags, n.memo, n.updated_at, u.shelter_name FROM notes n JOIN users u ON u.id = n.user_id ';
+        const base = 'SELECT n.animal_id, n.tags, n.memo, n.updated_at, u.shelter_name FROM notes n JOIN users u ON u.id = n.user_id WHERE u.verified = 1 ';
         const rows = (await (ids.length ?
-            env.DB.prepare(base + 'WHERE n.animal_id IN (' + ids.map(() => '?').join(',') + ')').bind(...ids) :
+            env.DB.prepare(base + 'AND n.animal_id IN (' + ids.map(() => '?').join(',') + ')').bind(...ids) :
             env.DB.prepare(base + 'ORDER BY n.updated_at DESC LIMIT 1000')).all()).results;
         return rows.map((r) => ({ animalId: r.animal_id, tags: parse(r.tags) || [], memo: r.memo, shelterName: r.shelter_name, updatedAt: r.updated_at }));
+    }
+
+    // 관리자: 보호소 계정 확인 (공공데이터의 보호소 대표 전화로 담당자를 확인한 뒤 승인)
+    if (path === '/api/admin/shelters' && method === 'GET') {
+        const user = await need(request, env);
+        if (!isAdmin(user, env)) fail(403, '관리자만 볼 수 있어요');
+        return (await env.DB.prepare("SELECT id, email, name, phone, shelter_key, shelter_name, verified, verified_at, verify_note, created_at FROM users WHERE role = 'shelter' ORDER BY verified ASC, id DESC").all()).results
+            .map((u) => ({ id: u.id, email: u.email, name: u.name, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name, verified: u.verified, verifiedAt: u.verified_at, note: u.verify_note, createdAt: u.created_at }));
+    }
+    if ((m = /^\/api\/admin\/shelters\/(\d+)$/.exec(path)) && method === 'POST') {
+        const user = await need(request, env);
+        if (!isAdmin(user, env)) fail(403, '관리자만 할 수 있어요');
+        const to = { approve: 1, reject: -1, reset: 0 }[body.action];
+        if (to === undefined) fail(400, '승인, 거절, 대기 중에서 골라 주세요');
+        const note = optText(body.note, 200);
+        if (to === 1 && !note) fail(400, '어떻게 확인했는지 적어 주세요 (예: 대표번호로 통화)');
+        const res = await env.DB.prepare("UPDATE users SET verified = ?, verified_at = datetime('now'), verify_note = ? WHERE id = ? AND role = 'shelter'").bind(to, note, +m[1]).run();
+        if (!res.meta.changes) fail(404, '보호소 계정이 아니에요');
+        return { ok: true };
     }
 
     // 커뮤니티

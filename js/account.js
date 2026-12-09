@@ -28,13 +28,14 @@ function setAuth(a) {
     save('auth', a);
     state.myInterests = null;
     state.mySurveys = null;
+    state.viewAs = null;
     renderTopNav();
 }
 function logout() {
     api('POST', '/api/logout').catch(function () { /* 토큰은 어차피 지운다 */ });
     setAuth(null);
     toast('로그아웃했어요');
-    renderHome();
+    navTo('home');
 }
 // 로그인이 필요한 일: 로그인돼 있으면 바로, 아니면 로그인 화면을 거쳐서 한다
 function requireLogin(role, then) {
@@ -48,6 +49,8 @@ function clientId() {
     if (!id) { id = 'c' + Math.random().toString(36).slice(2) + Date.now().toString(36); save('client', id); }
     return id;
 }
+// 관리자가 어느 보호소 화면을 들여다보는 중이면 그 보호소 번호 (읽기 전용)
+function asQ() { return state.viewAs ? '?as=' + encodeURIComponent(state.viewAs) : ''; }
 function shelterKeyOf(pet) { return (pet.raw && pet.raw.careRegNo) || pet.careNm; }
 function dateText(s) { return s ? s.slice(0, 10).replace(/-/g, '.') : ''; }
 
@@ -56,18 +59,13 @@ function renderTopNav() {
     var nav = document.getElementById('top-nav');
     if (!nav) return;
     var u = me();
-    nav.innerHTML = '<button type="button" class="nav-link" data-go="community">커뮤니티</button>' +
-        (u && u.role === 'shelter' ? '<button type="button" class="nav-link" data-go="shelter">보호소</button>' : '') +
-        '<button type="button" class="nav-link strong" data-go="' + (u ? 'account' : 'login') + '">' + (u ? esc(u.name) : '로그인') + '</button>';
+    nav.innerHTML = '<button type="button" class="nav-link strong" data-go="' + (u ? 'account' : 'login') + '">' + (u ? esc(u.name) : '로그인') + '</button>';
+    if (typeof renderSide === 'function') renderSide();
 }
 document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-go]');
     if (!b) return;
-    var go = b.dataset.go;
-    if (go === 'community') renderCommunity('all');
-    if (go === 'shelter') requireLogin('shelter', function () { renderShelter('interests'); });
-    if (go === 'account') renderAccount();
-    if (go === 'login') renderAuth('login', null, null);
+    navTo(b.dataset.go);
 });
 
 // ---------- 로그인·회원가입 ----------
@@ -82,10 +80,13 @@ function shelterOptions() {
     return Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'ko'); });
 }
 
-function renderAuth(mode, then, role) {
+function renderAuth(mode, then, role, backTo) {
     var signup = mode === 'signup';
     var picked = { role: role || 'adopter', shelter: null };
+    // 뒤로: 로그인 화면을 메뉴로 열었으면 그 전 화면, 다른 화면에서 로그인이 필요해 왔으면 그 화면
+    if (backTo === undefined) backTo = state.navKey === 'login' || state.navKey === 'signup' ? (state.prevNav || 'home') : (state.navKey || 'home');
     app.innerHTML = '<section class="screen">' +
+        '<button type="button" class="link back" id="f-back">← 뒤로</button>' +
         '<div class="tabs"><button type="button" class="tab' + (signup ? '' : ' on') + '" id="tab-login">로그인</button>' +
         '<button type="button" class="tab' + (signup ? ' on' : '') + '" id="tab-signup">회원가입</button></div>' +
         '<h1>' + (signup ? '회원가입' : '로그인') + '</h1>' +
@@ -100,12 +101,17 @@ function renderAuth(mode, then, role) {
             '<div id="shelter-pick" hidden>' +
             '<p class="q-label">어느 보호소인가요?</p><input type="text" id="f-shelter-q" class="field-input" placeholder="보호소 이름이나 지역으로 찾기">' +
             '<div class="pick-list" id="shelter-list"></div>' +
-            '<p class="q-desc">지금 공고에 올라온 보호소 중에서 골라요. 실제 서비스라면 보호소 확인 절차(공문·대표 연락처 확인)를 거쳐야 해요.</p></div>' : '') +
+            '<div class="verify-note"><b>보호소 확인 절차</b><ol>' +
+            '<li>지금 공고에 올라온 보호소 중에서 골라 가입해요.</li>' +
+            '<li>가입하면 <b>확인 대기</b> 상태가 돼요. 이때는 입양 희망자가 몇 명인지만 보이고, 이름·연락처는 보이지 않아요.</li>' +
+            '<li>운영자가 공공데이터에 나온 <b>보호소 대표 전화</b>로 연락해 담당자가 맞는지 확인해요.</li>' +
+            '<li>확인되면 승인돼서 입양 희망자 정보와 성격 입력이 카드에 보여요.</li></ol></div></div>' : '') +
         '<p class="form-error" id="f-error" role="alert"></p>' +
         '<div class="nav"><button type="button" class="btn" id="f-submit">' + (signup ? '가입하기' : '로그인') + '</button></div></section>';
 
-    document.getElementById('tab-login').onclick = function () { renderAuth('login', then, role); };
-    document.getElementById('tab-signup').onclick = function () { renderAuth('signup', then, role); };
+    document.getElementById('tab-login').onclick = function () { renderAuth('login', then, role, backTo); };
+    document.getElementById('tab-signup').onclick = function () { renderAuth('signup', then, role, backTo); };
+    document.getElementById('f-back').onclick = function () { navTo(backTo); };
 
     function setRole(r) {
         picked.role = r;
@@ -152,10 +158,10 @@ function renderAuth(mode, then, role) {
         err.textContent = '';
         api('POST', signup ? '/api/signup' : '/api/login', body).then(function (res) {
             setAuth(res);
-            toast((signup ? '가입했어요. ' : '') + res.user.name + '님 반가워요');
+            toast(signup && res.user.role === 'shelter' ? '가입했어요. 보호소 확인을 기다리는 중이에요' : (signup ? '가입했어요. ' : '') + res.user.name + '님 반가워요');
             if (then && (!role || res.user.role === role)) then();
-            else if (res.user.role === 'shelter') renderShelter('interests');
-            else renderHome();
+            else if (res.user.role === 'shelter') navTo('shelter');
+            else navTo(backTo);
         }).catch(function (e) { err.textContent = e.message; btn.disabled = false; });
     }
     document.getElementById('f-submit').onclick = submit;
@@ -171,13 +177,15 @@ function renderAccount() {
         '<dl class="account"><dt>계정</dt><dd>' + (u.role === 'shelter' ? '보호소 담당자' : '입양 희망자') + '</dd>' +
         '<dt>이메일</dt><dd>' + esc(u.email) + '</dd>' +
         (u.phone ? '<dt>연락처</dt><dd>' + esc(u.phone) + '</dd>' : '') +
-        (u.role === 'shelter' ? '<dt>보호소</dt><dd>' + esc(u.shelterName) + '</dd>' : '') + '</dl>' +
+        (u.role === 'shelter' ? '<dt>보호소</dt><dd>' + esc(u.shelterName) + '</dd><dt>확인</dt><dd>' + verifyText(u.verified) + '</dd>' : '') +
+        (u.admin ? '<dt>권한</dt><dd>관리자</dd>' : '') + '</dl>' +
+        (u.admin ? '<button type="button" class="btn ghost" data-go="admin">관리자 · 보호소 승인</button>' : '') +
         '<div class="nav">' + (u.role === 'shelter' ?
             '<button type="button" class="btn" data-go="shelter">보호소 화면</button>' :
             '<button type="button" class="btn" id="acc-matches">내 매칭</button>') +
         '<button type="button" class="btn ghost" data-go="community">커뮤니티</button></div>' +
         '<button type="button" class="link" id="acc-logout">로그아웃</button></section>';
-    if (u.role !== 'shelter') document.getElementById('acc-matches').onclick = renderMatches;
+    if (u.role !== 'shelter') document.getElementById('acc-matches').onclick = function () { navTo('matches'); };
     document.getElementById('acc-logout').onclick = logout;
 }
 
@@ -299,22 +307,40 @@ function loadNotes() {
 }
 
 // ---------- 보호소 화면 ----------
+function verifyText(v) { return v === 1 ? '승인됨' : (v === -1 ? '승인 거절' : '확인 대기'); }
 function renderShelter(tab) {
     var u = me();
-    app.innerHTML = '<section class="screen"><p class="part">보호소 화면</p><h1>' + esc(u.shelterName) + '</h1>' +
+    var key = state.viewAs || u.shelterKey;
+    var name = state.viewAs ? ((shelterOptions().find(function (x) { return x.key === key; }) || {}).name || key) : u.shelterName;
+    var banner = state.viewAs ?
+        '<p class="lock-note">관리자 보기 (읽기 전용) · 이 보호소 담당자에게 보이는 화면이에요. <button type="button" class="link" id="exit-view">관리자 화면으로</button></p>' :
+        (u.verified === 1 ? '' : '<p class="lock-note">' + (u.verified === -1 ?
+            '보호소 확인이 거절됐어요. 운영자에게 문의해 주세요.' :
+            '<b>보호소 확인 대기 중</b> · 운영자가 공공데이터에 나온 보호소 대표 전화로 담당자를 확인한 뒤 승인해요. 승인 전에는 입양 희망자 이름·연락처가 보이지 않고, 적어 둔 성격은 승인 뒤에 카드에 보여요.') + '</p>');
+    app.innerHTML = '<section class="screen"><p class="part">보호소 화면</p><h1>' + esc(name) + '</h1>' + banner +
         '<div class="tabs">' +
         '<button type="button" class="tab' + (tab === 'interests' ? ' on' : '') + '" data-tab="interests">입양 희망자</button>' +
         '<button type="button" class="tab' + (tab === 'curious' ? ' on' : '') + '" data-tab="curious">성격 궁금해요</button>' +
         '<button type="button" class="tab' + (tab === 'notes' ? ' on' : '') + '" data-tab="notes">성격 입력</button></div>' +
         '<div id="shelter-body"><p class="q-desc">불러오는 중…</p></div></section>';
     app.querySelector('.tabs').onclick = function (e) { var t = e.target.closest('[data-tab]'); if (t) renderShelter(t.dataset.tab); };
+    var exit = document.getElementById('exit-view');
+    if (exit) exit.onclick = function () { state.viewAs = null; navTo('admin'); };
+    state.shelterTab = tab;
+    if (typeof markSide === 'function') markSide('shelter-' + tab);
     var body = document.getElementById('shelter-body');
     var draw = { interests: drawShelterInterests, curious: drawShelterCurious, notes: drawShelterNotes }[tab];
     draw(body).catch(function (e) { body.innerHTML = '<p class="form-error">' + esc(e.message) + '</p>'; });
 }
 
 function drawShelterInterests(body) {
-    return api('GET', '/api/shelter/interests').then(function (list) {
+    return api('GET', '/api/shelter/interests' + asQ()).then(function (res) {
+        if (res.verified !== 1) {
+            body.innerHTML = '<p class="big-count">입양 관심 <b>' + res.count + '</b>건</p><p class="q-desc">보호소 확인이 끝나면 누가 보냈는지, 설문 요약과 메시지, 연락처(동의한 경우)를 볼 수 있어요.</p>';
+            return;
+        }
+        var list = res.items;
+        var readOnly = !!res.viewOnly;
         if (!list.length) { body.innerHTML = '<p class="q-desc">아직 입양 관심을 보낸 사람이 없어요. 사용자가 이 보호소 아이에게 좋아요를 누르고 "보호소에 입양 관심 보내기"를 하면 여기에 보여요.</p>'; return; }
         body.innerHTML = '<p class="q-desc">입양 희망자 ' + list.length + '명. 설문은 본인이 답한 내용이라, 상담에서 다시 확인해 주세요.</p>' + list.map(function (i) {
             var a = i.animal || {}, s = i.summary || {}, l = s.life || {};
@@ -328,13 +354,13 @@ function drawShelterInterests(body) {
                 '<p class="q-desc">' + esc([l.purpose, l.house, '외출 ' + l.awayHours + '시간', '산책 ' + l.walk, l.firstTime, '함께 사는 동물 ' + l.otherPet].filter(Boolean).join(' · ')) + '</p>' +
                 '<details><summary>준비 확인 답 보기</summary><ul class="fit">' + (s.ready || []).map(function (x) { return '<li>' + esc(x.label) + ': ' + esc(x.answer || '답 없음') + '</li>'; }).join('') + '</ul></details>' +
                 (i.message ? '<blockquote>' + esc(i.message) + '</blockquote>' : '') +
-                '<label class="field inline">진행 상태 <select data-id="' + i.id + '">' + Object.keys(STATUS_TEXT).map(function (k) {
+                '<label class="field inline">진행 상태 <select data-id="' + i.id + '"' + (readOnly ? ' disabled' : '') + '>' + Object.keys(STATUS_TEXT).map(function (k) {
                     return '<option value="' + k + '"' + (i.status === k ? ' selected' : '') + '>' + STATUS_TEXT[k] + '</option>';
                 }).join('') + '</select></label></article>';
         }).join('');
         body.querySelectorAll('select[data-id]').forEach(function (sel) {
             sel.onchange = function () {
-                api('PATCH', '/api/shelter/interests/' + sel.dataset.id, { status: sel.value })
+                api('PATCH', '/api/shelter/interests/' + sel.dataset.id + asQ(), { status: sel.value })
                     .then(function () { toast('상태를 "' + STATUS_TEXT[sel.value] + '"(으)로 바꿨어요'); })
                     .catch(function (e) { toast(e.message); });
             };
@@ -343,7 +369,7 @@ function drawShelterInterests(body) {
 }
 
 function drawShelterCurious(body) {
-    return api('GET', '/api/shelter/curious').then(function (list) {
+    return api('GET', '/api/shelter/curious' + asQ()).then(function (list) {
         if (!list.length) { body.innerHTML = '<p class="q-desc">아직 요청이 없어요. 성격 정보가 없는 카드에서 사용자가 "성격 궁금해요"를 누르면 여기에 모여요.</p>'; return; }
         body.innerHTML = '<p class="q-desc">사용자들이 성격을 궁금해한 아이예요. 성격을 적어 주면 카드에 "보호소 작성"으로 가장 먼저 보여요.</p>' +
             '<ul class="places">' + list.map(function (c) {
@@ -359,7 +385,9 @@ function drawShelterCurious(body) {
 
 function drawShelterNotes(body) {
     var u = me();
-    var mine = state.pets.filter(function (p) { return shelterKeyOf(p) === u.shelterKey; });
+    var key = state.viewAs || u.shelterKey;
+    var readOnly = !!state.viewAs;
+    var mine = state.pets.filter(function (p) { return shelterKeyOf(p) === key; });
     var tags = TRAIT_WORDS.map(function (t) { return t.tag; });
     if (state.noteFocus) mine.sort(function (a, b) { return (b.id === state.noteFocus) - (a.id === state.noteFocus); });
     if (!mine.length) {
@@ -377,17 +405,19 @@ function drawShelterNotes(body) {
                     return '<button type="button" class="chip' + (note.tags.indexOf(t) >= 0 ? ' on' : '') + '" data-tag="' + esc(t) + '">' + esc(t) + '</button>';
                 }).join('') + '</div>' +
                 '<label class="field">메모 (선택, 카드에 그대로 보여요)<input type="text" maxlength="300" class="note-memo" value="' + esc(note.memo || '') + '" placeholder="예: 산책할 때 줄을 잘 따라요"></label>' +
-                '<button type="button" class="btn ghost" data-act="save">저장</button></article>';
+                (readOnly ? '' : '<button type="button" class="btn ghost" data-act="save">저장</button>') + '</article>';
         }).join('');
     state.noteFocus = null;
     body.querySelectorAll('.note-edit').forEach(function (card) {
         card.querySelector('.chips').onclick = function (e) { var c = e.target.closest('[data-tag]'); if (c) c.classList.toggle('on'); };
+        if (readOnly) return;
         card.querySelector('[data-act=save]').onclick = function () {
             var pet = state.pets.find(function (p) { return p.id === card.dataset.id; });
             var picked = Array.prototype.map.call(card.querySelectorAll('.chip.on'), function (c) { return c.dataset.tag; });
             var memo = card.querySelector('.note-memo').value;
             api('PUT', '/api/shelter/notes/' + encodeURIComponent(pet.id), { shelterKey: shelterKeyOf(pet), tags: picked, memo: memo }).then(function () {
                 state.notes = state.notes || {};
+                if (u.verified !== 1) { toast('저장했어요. 보호소 확인이 끝나면 카드에 보여요'); return; }
                 if (picked.length || memo.trim()) state.notes[pet.id] = { animalId: pet.id, tags: picked, memo: memo.trim(), shelterName: u.shelterName };
                 else delete state.notes[pet.id];
                 state.pets = state.pets.map(function (p) {
@@ -403,6 +433,8 @@ function drawShelterNotes(body) {
 
 // ---------- 커뮤니티 ----------
 function renderCommunity(kind) {
+    state.navKey = 'community';
+    if (typeof markSide === 'function') markSide('community');
     app.innerHTML = '<section class="screen"><p class="part">커뮤니티</p><h1>입양 이야기</h1>' +
         '<div class="stats" id="stats"></div>' +
         '<div class="tabs">' + ['all', 'review', 'question', 'free'].map(function (k) {
@@ -495,7 +527,7 @@ function renderPost(id) {
             api('POST', '/api/posts/' + id + '/comments', { body: document.getElementById('c-body').value })
                 .then(function () { renderPost(id); }).catch(function (e) { toast(e.message); });
         };
-        else document.getElementById('c-login').onclick = function () { renderAuth('login', function () { renderPost(id); }); };
+        else document.getElementById('c-login').onclick = function () { renderAuth('login', function () { renderPost(id); }, null, 'community'); };
     }).catch(function (e) { app.innerHTML = '<section class="screen"><p class="form-error">' + esc(e.message) + '</p></section>'; });
 }
 
@@ -560,8 +592,9 @@ function drawSurveyForm(box, r, prev) {
             offItem: pick.off && pick.off !== '없음' ? pick.off : null, comment: box.querySelector('.s-comment').value
         }).then(function () { return loadMine(); }).then(function () {
             toast('고마워요. 매칭 점수 검증에 쓸게요');
-            if (pick.stage === 'adopted') startPlan(r.pet.id, false);
+            if (pick.stage === 'adopted' && !planOf(r.pet.id)) startPlan(r.pet.id, false);
             renderMatches();
+            renderSide();
         }).catch(function (e) { err.textContent = e.message; });
     };
 }
@@ -583,7 +616,7 @@ function savePlan(id, plan) { var all = load('plan') || {}; if (plan) all[id] = 
 function startPlan(id, rerender) {
     var d = new Date();
     savePlan(id, { adoptedAt: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), done: [] });
-    if (rerender) renderMatches();
+    if (rerender) rerenderPlanScreen();
 }
 function planBoxHtml(r) {
     var plan = planOf(r.pet.id);
@@ -607,7 +640,7 @@ document.addEventListener('click', function (e) {
     var s = e.target.closest('[data-plan-start]');
     if (s) { startPlan(s.dataset.planStart, true); return; }
     var x = e.target.closest('[data-plan-stop]');
-    if (x) { savePlan(x.dataset.planStop, null); renderMatches(); }
+    if (x) { savePlan(x.dataset.planStop, null); rerenderPlanScreen(); }
 });
 document.addEventListener('change', function (e) {
     var c = e.target.closest('[data-plan]');

@@ -157,6 +157,8 @@ function toggleSize(list, size) {
 }
 
 function renderStep() {
+    state.navKey = 'survey';
+    if (typeof markSide === 'function') markSide('survey');
     var step = STEPS[state.step];
     Object.keys(DEFAULTS).forEach(function (k) { if (state.profile[k] === undefined) state.profile[k] = DEFAULTS[k]; });
     app.innerHTML =
@@ -296,6 +298,8 @@ var LEVEL_TEXT = {
 };
 
 function renderResult() {
+    state.navKey = 'result';
+    if (typeof markSide === 'function') markSide('result');
     var p = state.profile;
     var level = readinessLevel(p);
     var reasons = level === 'like' ? [] : notReadyReasons(p);
@@ -407,6 +411,8 @@ function cardHtml(r) {
 }
 
 function renderDeck() {
+    state.navKey = 'deck';
+    if (typeof markSide === 'function') markSide('deck');
     var left = likesLeft();
     var ready = readyToLike(state.profile);
     var head = '<div class="deck-head"><p>주변 <b>' + state.ranked.length + '</b>마리 · ' +
@@ -482,6 +488,7 @@ function like() {
     useLike();
     state.likes.push(r.pet.id);
     save('likes', state.likes);
+    if (typeof renderSide === 'function') renderSide();
     next('right');
     setTimeout(function () { showMatch(r); }, 260);
 }
@@ -590,6 +597,8 @@ function showMatch(r) {
 }
 
 function renderMatches() {
+    state.navKey = 'matches';
+    if (typeof markSide === 'function') markSide('matches');
     var rows = rankPets(Object.assign({}, state.profile, { maxKm: 100000, keepUnknown: true, wantSpecies: '상관없음' }), state.pets)
         .filter(function (r) { return state.likes.indexOf(r.pet.id) >= 0; });
     app.innerHTML = '<section class="screen"><p class="part">내 매칭</p><h1>만나러 갈 아이 ' + rows.length + '</h1>' +
@@ -605,6 +614,8 @@ function renderMatches() {
 
 // ---------- 시작 ----------
 function renderHome() {
+    state.navKey = 'home';
+    if (typeof markSide === 'function') markSide('home');
     app.innerHTML = '<section class="screen home">' +
         '<p class="part">딱딱한 공고 대신, 소개팅처럼</p>' +
         '<h1>나와 잘 맞는 아이를<br>소개받아 보세요</h1>' +
@@ -618,7 +629,7 @@ function renderHome() {
     if (state.likes.length) document.getElementById('home-matches').onclick = renderMatches;
 }
 
-document.getElementById('home').onclick = renderHome;
+document.getElementById('home').onclick = function () { navTo('home'); };
 
 // 동물보호센터 정보에 없는 보호소는 공고의 보호소 주소를 카카오로 좌표로 바꾼다
 function fillMissingCoords(pets) {

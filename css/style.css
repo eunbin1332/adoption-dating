@@ -249,3 +249,61 @@ dl.account { grid-template-columns: 70px 1fr; }
     .mark { width: 26px; }
     .nav-link { padding: 4px 4px; font-size: 12.5px; }
 }
+
+/* ---------- 사이드 메뉴 ---------- */
+.top { z-index: 30; }
+.menu-toggle { width: 36px; height: 36px; border: 0; background: none; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 8px 7px; flex: none; }
+.menu-toggle span { display: block; height: 2px; background: var(--ink); border-radius: 1px; }
+.top { justify-content: flex-start; }
+.top .top-right { margin-left: auto; }
+
+.layout { display: flex; align-items: flex-start; }
+.layout main { flex: 1 1 auto; min-width: 0; width: 100%; }
+.side {
+    width: 232px; flex: none; background: #1d1f24; color: #e6e6e6;
+    position: sticky; top: 61px; height: calc(100vh - 61px); overflow-y: auto; padding: 8px 0 24px;
+}
+body.side-closed .side { display: none; }
+.side-user { padding: 14px 18px 16px; border-bottom: 1px solid #33363d; display: flex; flex-direction: column; gap: 2px; }
+.side-user b { color: #fff; font-size: 15px; }
+.side-user small { color: #a5a8ad; font-size: 12px; line-height: 1.4; }
+.side-title { padding: 16px 18px 6px; font-size: 12px; color: #8c9096; font-weight: 700; letter-spacing: .02em; }
+.side-item {
+    display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left;
+    border: 0; background: none; color: #d4d6d9; padding: 9px 18px 9px 26px; font-size: 14px; border-left: 3px solid transparent;
+}
+.side-item:hover { background: #262930; color: #fff; }
+.side-item.on { background: #262930; color: #fff; font-weight: 700; border-left-color: var(--blue); }
+.side-badge { background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; }
+.side-backdrop { display: none; }
+
+@media (max-width: 899px) {
+    .side { position: fixed; top: 0; left: 0; bottom: 0; height: 100vh; z-index: 40; transform: translateX(-100%); transition: transform .2s; box-shadow: none; }
+    body.side-open .side { transform: none; box-shadow: 4px 0 24px rgba(0, 0, 0, .3); }
+    body.side-open .side-backdrop { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .4); z-index: 35; }
+    body.side-closed .side { display: block; }
+}
+
+/* 새 화면 */
+.link.back { margin-bottom: -4px; }
+.verify-note { background: var(--paper); padding: 12px 14px; font-size: 13px; margin-top: 10px; }
+.verify-note ol { padding-left: 18px; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.big-count { font-size: 18px; }
+.big-count b { font-size: 28px; color: var(--blue); }
+.map.tall { height: 340px; }
+.map-pin { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 15px; border: 2px solid #fff; background: var(--blue); color: #fff; font-weight: 800; font-size: 13px; box-shadow: 0 2px 6px rgba(0,0,0,.3); cursor: pointer; }
+.map-me { background: var(--ink); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 10px; }
+.shelter-list { list-style: none; padding: 0; display: flex; flex-direction: column; }
+.shelter-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; }
+.shelter-row b { color: var(--ink); font-size: 15px; }
+.shelter-row small { color: var(--sub); white-space: nowrap; }
+.mini-pets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mini-pet { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--sub); }
+.mini-pet img, .mini-pet i { width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--paper); display: block; }
+.about h2 { margin-top: 10px; }
+.steps { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.about-table td, .about-table th { vertical-align: top; padding: 6px 8px 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.request.example { position: relative; border-style: dashed; }
+.example-tag { position: absolute; top: -10px; right: 10px; background: var(--orange); color: #000; font-size: 12px; font-weight: 700; padding: 1px 8px; }
+.side { top: var(--top-h, 61px); height: calc(100vh - var(--top-h, 61px)); }
+@media (max-width: 899px) { .side { top: 0; height: 100vh; } }

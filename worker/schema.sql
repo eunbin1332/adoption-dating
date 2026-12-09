@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS users (
     phone TEXT,
     shelter_key TEXT,               -- 보호소 계정: 공고의 보호소 번호(careRegNo), 샘플은 보호소 이름
     shelter_name TEXT,
+    verified INTEGER NOT NULL DEFAULT 0, -- 보호소: 0 확인 대기, 1 승인, -1 거절 (관리자가 대표 전화로 확인)
+    verified_at TEXT,
+    verify_note TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
