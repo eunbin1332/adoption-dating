@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
     pw_hash TEXT NOT NULL,          -- PBKDF2-SHA256, 비밀번호 원문은 저장하지 않는다
     pw_salt TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('adopter', 'shelter')),
-    name TEXT NOT NULL,
+    name TEXT NOT NULL,             -- 실명: 입양 관심을 받은 보호소에만 보인다
+    nickname TEXT,                  -- 커뮤니티에 보이는 이름 (같은 이름은 한 사람만, migrate-002)
     phone TEXT,
     shelter_key TEXT,               -- 보호소 계정: 공고의 보호소 번호(careRegNo), 샘플은 보호소 이름
     shelter_name TEXT,
@@ -96,3 +97,4 @@ CREATE INDEX IF NOT EXISTS idx_interests_shelter ON interests(shelter_key, creat
 CREATE INDEX IF NOT EXISTS idx_curious_shelter ON curious(shelter_key);
 CREATE INDEX IF NOT EXISTS idx_posts_kind ON posts(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_nickname ON users (nickname COLLATE NOCASE);

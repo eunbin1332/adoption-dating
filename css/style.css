@@ -307,3 +307,14 @@ body.side-closed .side { display: none; }
 .example-tag { position: absolute; top: -10px; right: 10px; background: var(--orange); color: #000; font-size: 12px; font-weight: 700; padding: 1px 8px; }
 .side { top: var(--top-h, 61px); height: calc(100vh - var(--top-h, 61px)); }
 @media (max-width: 899px) { .side { top: 0; height: 100vh; } }
+
+.home-btn { width: 36px; height: 36px; border: 0; background: none; color: var(--ink); display: flex; align-items: center; justify-content: center; flex: none; padding: 0; }
+.home-btn:hover, .menu-toggle:hover { background: var(--paper); }
+.side-item .side-badge { white-space: nowrap; }
+
+.mypage h2 { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+details.danger summary { color: #c2410c; font-weight: 600; }
+details.danger { display: flex; flex-direction: column; gap: 8px; }
+.btn.danger-btn { background: #c2410c; border-color: #c2410c; margin-top: 8px; }
+
+.mine { font-size: 11px; font-weight: 700; color: var(--blue); border: 1px solid var(--blue); padding: 0 6px; margin-left: 2px; }

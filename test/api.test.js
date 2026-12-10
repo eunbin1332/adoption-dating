@@ -8,7 +8,10 @@ var BASE = process.env.API_URL || 'http://127.0.0.1:8787';
 var ORIGIN = 'http://127.0.0.1:5500';
 var stamp = Date.now();
 
+var nickSeq = 0;
 function call(method, path, body, token) {
+    // 가입할 때 닉네임을 안 적은 검사는 겹치지 않는 닉네임을 붙인다
+    if (path === '/api/signup' && body && body.nickname === undefined) body = Object.assign({ nickname: 'n' + (stamp % 1e6) + '_' + (++nickSeq) }, body);
     var headers = { 'Origin': ORIGIN, 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
     return fetch(BASE + path, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined })
@@ -115,7 +118,8 @@ function call(method, path, body, token) {
     await call('POST', '/api/posts/' + post.data.id + '/comments', { body: '축하드려요!' }, shelter);
     var detail = (await call('GET', '/api/posts/' + post.data.id)).data;
     assert.strictEqual(detail.comments.length, 1);
-    assert.strictEqual(detail.comments[0].author, '검사 보호소 · 김담당', '보호소 댓글은 보호소 이름이 붙는다');
+    assert.ok(detail.comments[0].author.indexOf('검사 보호소 · n') === 0, '보호소 댓글은 보호소 이름 + 닉네임');
+    assert.ok(detail.author.indexOf('권입양') < 0, '커뮤니티에는 실명이 안 보인다');
     assert.ok((await call('GET', '/api/posts?kind=review')).data.some(function (p) { return p.id === post.data.id; }));
     assert.strictEqual((await call('DELETE', '/api/posts/' + post.data.id, null, shelter)).status, 403, '남의 글은 못 지운다');
     assert.strictEqual((await call('DELETE', '/api/posts/' + post.data.id, null, adopter)).status, 200);
@@ -127,6 +131,27 @@ function call(method, path, body, token) {
     var sum = (await call('GET', '/api/surveys/summary')).data;
     assert.ok(sum.count >= 1);
     assert.ok(sum.bands[0].n >= 1, '80~100 구간에 들어간다');
+
+    // 마이페이지: 연락처 바꾸기
+    var upd = await call('PATCH', '/api/me', { phone: '010-9999-8888' }, adopter);
+    assert.strictEqual(upd.data.user.phone, '010-9999-8888');
+    assert.strictEqual(upd.data.user.name, '권입양', '안 보낸 값은 그대로');
+
+    // 회원탈퇴: 비밀번호가 틀리면 안 되고, 맞으면 계정과 남긴 것이 모두 지워진다
+    var bye = (await call('POST', '/api/signup', { email: 'bye' + stamp + '@test.kr', password: 'pass1234', name: '탈퇴자' })).data.token;
+    var byePost = (await call('POST', '/api/posts', { kind: 'free', title: '곧 탈퇴', body: '안녕' }, bye)).data.id;
+    assert.strictEqual((await call('DELETE', '/api/me', { password: 'wrong-pass' }, bye)).status, 400, '틀린 비밀번호는 400 (401이면 화면이 로그아웃시킴)');
+    assert.strictEqual((await call('GET', '/api/me', null, bye)).status, 200, '틀려도 로그인은 그대로');
+    assert.strictEqual((await call('DELETE', '/api/me', { password: 'pass1234' }, bye)).status, 200);
+    assert.strictEqual((await call('POST', '/api/login', { email: 'bye' + stamp + '@test.kr', password: 'pass1234' })).status, 401);
+    assert.strictEqual((await call('GET', '/api/posts/' + byePost)).status, 404, '탈퇴하면 쓴 글도 지워진다');
+
+    // 닉네임: 같은 닉네임(대소문자 무시)은 못 쓰고, 규칙에 맞아야 한다
+    var nk = 'Nick' + (stamp % 1e5);
+    assert.strictEqual((await call('POST', '/api/signup', { email: 'nk1' + stamp + '@test.kr', password: 'pass1234', name: '가', nickname: nk })).status, 200);
+    assert.strictEqual((await call('POST', '/api/signup', { email: 'nk2' + stamp + '@test.kr', password: 'pass1234', name: '나', nickname: nk.toLowerCase() })).status, 409);
+    assert.strictEqual((await call('POST', '/api/signup', { email: 'nk3' + stamp + '@test.kr', password: 'pass1234', name: '다', nickname: '나 쁜!' })).status, 400);
+    assert.strictEqual((await call('PATCH', '/api/me', { nickname: nk }, shelter)).status, 409, '남의 닉네임으로 못 바꾼다');
 
     // 로그아웃하면 토큰이 더는 통하지 않는다
     await call('POST', '/api/logout', null, adopter);

@@ -6,12 +6,9 @@ var NAV = {
     home: function () { renderHome(); },
     survey: function () { state.step = 0; renderStep(); },
     result: function () { renderResult(); },
-    deck: function () {
-        if (!state.profile.maxKm) { state.step = 0; renderStep(); toast('사전 질문지를 먼저 해 주세요'); return; }
-        startDeck();
-    },
+    deck: function () { startDeck(); }, // 질문지를 안 끝냈으면 startDeck이 질문지로 보낸다
     matches: function () { renderMatches(); },
-    plan: function () { renderPlans(); },
+    plan: function () { if (!needAdopter(function () { renderPlans(); })) renderPlans(); },
     map: function () { renderShelterMap(); },
     community: function () { renderCommunity('all'); },
     about: function () { renderAbout(); },
@@ -28,9 +25,8 @@ var NAV = {
 function navTo(key) {
     if (!NAV[key]) key = 'home';
     if (key !== state.navKey) state.prevNav = state.navKey;
-    state.navKey = key;
+    setHere(key);
     if (window.matchMedia('(max-width: 899px)').matches) document.body.classList.remove('side-open');
-    markSide(key);
     NAV[key]();
     window.scrollTo(0, 0);
 }
@@ -52,12 +48,11 @@ function renderSide() {
     var plans = Object.keys(load('plan') || {}).length;
     side.innerHTML =
         '<div class="side-user">' + (u ?
-            '<b>' + esc(u.name) + '</b><small>' + (u.role === 'shelter' ? esc(u.shelterName) + ' · ' + verifyText(u.verified) : '입양 희망자') + (u.admin ? ' · 관리자' : '') + '</small>' :
-            '<b>로그인하지 않았어요</b><small>질문지와 카드는 로그인 없이 쓸 수 있어요</small>') + '</div>' +
+            '<b>' + esc(u.nickname || u.name) + '</b><small>' + (u.role === 'shelter' ? esc(u.shelterName) + ' · ' + verifyText(u.verified) : '입양 희망자') + (u.admin ? ' · 관리자' : '') + '</small>' :
+            '<b>로그인하지 않았어요</b><small>로그인하면 사전 질문지와 소개팅 카드를 쓸 수 있어요</small>') + '</div>' +
         '<p class="side-title">소개팅</p>' +
-        sideItem('home', '처음 화면') +
         sideItem('survey', '사전 질문지') +
-        sideItem('deck', '소개팅 카드') +
+        sideItem('deck', '소개팅 카드', surveyDone() ? '' : '질문지 먼저') +
         sideItem('matches', '내 매칭', state.likes.length || '') +
         sideItem('plan', '첫 30일 플랜', plans || '') +
         '<p class="side-title">둘러보기</p>' +
@@ -70,7 +65,7 @@ function renderSide() {
         sideItem('shelter-guide', '담당자 기능 안내') +
         (u && u.admin ? '<p class="side-title">관리자</p>' + sideItem('admin', '보호소 승인 · 보호소 화면 보기') : '') +
         '<p class="side-title">내 계정</p>' +
-        (u ? sideItem('account', '내 계정') + '<button type="button" class="side-item" id="side-logout">로그아웃</button>' :
+        (u ? sideItem('account', '마이페이지') + '<button type="button" class="side-item" id="side-logout">로그아웃</button>' :
             sideItem('login', '로그인') + sideItem('signup', '회원가입'));
     var out = document.getElementById('side-logout');
     if (out) out.onclick = logout;
@@ -99,6 +94,7 @@ function rerenderPlanScreen() { if (state.navKey === 'plan') renderPlans(); else
 
 // ---------- 첫 30일 플랜 ----------
 function renderPlans() {
+    if (!state.profile.loc) state.profile.loc = DEFAULT_LOC;
     var plans = load('plan') || {};
     var ids = Object.keys(plans);
     app.innerHTML = '<section class="screen"><p class="part">첫 30일 플랜</p><h1>입양 후 30일, 날짜별로 챙길 일</h1>' +
@@ -110,7 +106,14 @@ function renderPlans() {
             '<p class="q-desc">아직 시작한 플랜이 없어요. "내 매칭"에서 입양한 아이에 <b>입양했어요 · 플랜 시작</b>을 누르면, 그날부터 아래 일정이 날짜와 함께 나와요.</p>' +
             '<ul class="plan-list">' + PLAN.map(function (p) { return '<li><b>' + p[1] + '</b> ' + esc(p[2]) + '</li>'; }).join('') + '</ul>' +
             '<div class="nav"><button type="button" class="btn" data-nav="matches">내 매칭으로</button></div>') +
+        // 입양 전에도 미리 볼 수 있게: 내 위치 근처 동물병원(첫 검진)과 동물등록 대행업체(30일 안 등록)
+        '<h2 id="after-title">입양 후 가까운 곳</h2>' +
+        '<p class="q-desc">' + esc((state.profile.loc || DEFAULT_LOC).name) + ' 기준이에요. 위치는 마이페이지에서 바꿀 수 있어요.</p>' +
+        '<div class="after-info"></div>' +
         '<p class="source-note">동물등록: 동물보호법에 따라 2개월령 이상 개는 소유한 날부터 30일 안에 등록해야 해요. 입양비 지원 조건은 지자체마다 달라요.</p></section>';
+    var box = app.querySelector('.after-info');
+    if (state.source === 'api' && window.CONFIG && window.CONFIG.kakaoKey) fillAfter();
+    else box.innerHTML = '<p class="q-desc">실제 공고를 불러왔을 때 내 위치 근처 동물병원과 등록대행업체가 보여요. (지금은 공공데이터 서버에 연결되지 않아 샘플 데이터예요)</p>';
 }
 
 // ---------- 보호소 지도 ----------
@@ -200,6 +203,7 @@ function renderAbout() {
     app.innerHTML = '<section class="screen about"><p class="part">웹사이트 정보</p><h1>유기동물 소개팅</h1>' +
         '<p>딱딱한 입양 공고 대신, 소개팅처럼 내 생활에 맞는 보호소 아이를 소개받는 웹사이트예요. 만남은 가볍게, 입양은 신중하게.</p>' +
         '<h2>이용 순서</h2><ol class="steps">' +
+        '<li><b>회원가입·로그인</b> · 입양 희망자 또는 보호소 담당자. 커뮤니티에는 닉네임만 보여요</li>' +
         '<li><b>사전 질문지</b> · 비용·가족 동의·이사 계획(준비 확인)과 생활, 원하는 상대, 거리</li>' +
         '<li><b>준비 결과</b> · 준비가 덜 된 항목과 첫해 비용 예상. 준비가 돼야 좋아요가 열려요</li>' +
         '<li><b>소개팅 카드</b> · 매칭 점수가 높은 순서로, AI가 공고 내용만으로 쓴 자기소개와 함께</li>' +
@@ -214,7 +218,8 @@ function renderAbout() {
         '<h2>AI 자기소개</h2><p>Gemini가 공고 내용만으로 써요. 공고에 없는 성격·건강·숫자가 있거나 공고의 건강 정보를 빠뜨리면 버리고, 공고 문장으로 만든 소개를 대신 보여 줘요. 보호소 줄임말은 쉬운 말로 풀고, 공고 원문 옆에 뜻을 달아요.</p>' +
         '<h2>보호소 확인 절차</h2><p>보호소 담당자는 가입 후 확인 대기 상태예요. 운영자가 공공데이터에 나온 보호소 대표 전화로 담당자를 확인한 뒤 승인해요. 승인 전에는 입양 희망자 이름·연락처를 볼 수 없어요.</p>' +
         '<h2>개인정보</h2><ul class="fit">' +
-        '<li><b>이 브라우저에만:</b> 사전 질문지 답, 좋아요, 첫 30일 플랜</li>' +
+        '<li><b>닉네임과 실명:</b> 커뮤니티에는 닉네임만, 실명은 내가 입양 관심을 보낸 보호소에만 보여요</li>' +
+        '<li><b>이 기기에 계정별로:</b> 사전 질문지 답, 좋아요, 첫 30일 플랜</li>' +
         '<li><b>서버에 (가입했을 때):</b> 계정(이메일·이름·연락처, 비밀번호는 해시로만), 보낸 입양 관심, 쓴 글, 만족도</li>' +
         '<li><b>보호소에 보이는 것:</b> 내가 입양 관심을 보낸 보호소에만 이름·설문 요약·메시지, 동의했을 때만 연락처</li>' +
         '<li><b>만족도 통계:</b> 개인 정보 없이 점수 구간별 평균만 공개</li></ul>' +
@@ -276,7 +281,7 @@ function renderAdmin() {
     drawView();
     app.querySelector('#view-list').onclick = function (e) {
         var b = e.target.closest('[data-view]');
-        if (b) { state.viewAs = b.dataset.view; state.navKey = 'shelter-interests'; renderShelter('interests'); }
+        if (b) { state.viewAs = b.dataset.view; setHere('shelter-interests'); renderShelter('interests'); }
     };
     api('GET', '/api/admin/shelters').then(function (rows) {
         var box = document.getElementById('admin-list');
@@ -297,7 +302,7 @@ function renderAdmin() {
         }).join('');
         box.onclick = function (e) {
             var v = e.target.closest('[data-view]');
-            if (v) { state.viewAs = v.dataset.view; state.navKey = 'shelter-interests'; renderShelter('interests'); return; }
+            if (v) { state.viewAs = v.dataset.view; setHere('shelter-interests'); renderShelter('interests'); return; }
             var b = e.target.closest('[data-act]');
             if (!b) return;
             var card = b.closest('[data-id]');
@@ -317,3 +322,40 @@ function measureTop() {
 }
 window.addEventListener('resize', measureTop);
 measureTop();
+
+
+// ---------- 뒤로 가기 ----------
+// 화면이 바뀔 때마다 지나온 화면을 쌓아 두고, "← 뒤로"를 누르면 하나씩 되돌아간다
+state.history = [];
+function setHere(key) {
+    if (state.navKey && key !== state.navKey && !state.goingBack) {
+        state.history.push(state.navKey);
+        if (state.history.length > 30) state.history.shift();
+    }
+    state.navKey = key;
+    state.subScreen = false;
+    if (typeof markSide === 'function') markSide(key);
+}
+function goBack() {
+    // 글 보기·글쓰기 같은 아래 화면이면 그 위 화면으로
+    if (state.subScreen) { state.subScreen = false; state.goingBack = true; navTo(state.navKey); state.goingBack = false; return; }
+    var key;
+    do { key = state.history.pop(); }
+    while (key && (key === state.navKey || key === 'login' || key === 'signup' || (key === 'deck' && !surveyDone())));
+    state.goingBack = true;
+    if (key && key.indexOf('shelter') === 0 && key !== 'shelter-guide') openShelter(key.replace('shelter-', '')), state.navKey = key, markSide(key);
+    else navTo(key || 'home');
+    state.goingBack = false;
+}
+// 처음 화면이 아니면 화면 맨 위에 "← 뒤로"를 붙인다 (자기 뒤로 버튼이 있는 화면은 그대로)
+new MutationObserver(function () {
+    var screen = app.querySelector('.screen');
+    if (!screen || state.navKey === 'home' || screen.querySelector('.back, [data-back]')) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'link back';
+    b.setAttribute('data-back', '');
+    b.textContent = '← 뒤로';
+    screen.insertBefore(b, screen.firstChild);
+}).observe(app, { childList: true });
+document.addEventListener('click', function (e) { if (e.target.closest('[data-back]')) goBack(); });

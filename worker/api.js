@@ -64,9 +64,19 @@ function sameHash(a, b) {
 function isAdmin(u, env) {
     return !!u && String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean).indexOf(u.email) >= 0;
 }
+// 닉네임: 2~12자, 한글·영문·숫자·밑줄. 커뮤니티에는 이것만 보인다
+function nicknameOf(v) {
+    const s = text(v, '닉네임', 2, 12);
+    if (!/^[가-힣a-zA-Z0-9_]+$/.test(s)) fail(400, '닉네임은 한글·영문·숫자·밑줄(_)만 쓸 수 있어요');
+    return s;
+}
+async function nicknameFree(env, nick, exceptId) {
+    const row = await env.DB.prepare('SELECT id FROM users WHERE nickname = ? COLLATE NOCASE AND id != ?').bind(nick, exceptId || 0).first();
+    if (row) fail(409, '이미 쓰는 닉네임이에요');
+}
 function publicUser(u, env) {
     return {
-        id: u.id, email: u.email, name: u.name, role: u.role, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name,
+        id: u.id, email: u.email, name: u.name, nickname: u.nickname, role: u.role, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name,
         verified: u.role === 'shelter' ? u.verified : null, admin: isAdmin(u, env)
     };
 }
@@ -113,6 +123,7 @@ async function signup(body, env) {
     if (password.length > 200) fail(400, '비밀번호가 너무 길어요');
     const role = body.role === 'shelter' ? 'shelter' : 'adopter';
     const name = text(body.name, role === 'shelter' ? '담당자 이름' : '이름', 1, 40);
+    const nickname = nicknameOf(body.nickname);
     const phone = optText(body.phone, 30);
     let shelterKey = null, shelterName = null;
     if (role === 'shelter') {
@@ -121,9 +132,10 @@ async function signup(body, env) {
     }
     const exists = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
     if (exists) fail(409, '이미 가입한 이메일이에요');
+    await nicknameFree(env, nickname);
     const salt = randomHex(16);
-    const res = await env.DB.prepare('INSERT INTO users (email, pw_hash, pw_salt, role, name, phone, shelter_key, shelter_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(email, await hashPassword(password, salt), salt, role, name, phone, shelterKey, shelterName).run();
+    const res = await env.DB.prepare('INSERT INTO users (email, pw_hash, pw_salt, role, name, nickname, phone, shelter_key, shelter_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(email, await hashPassword(password, salt), salt, role, name, nickname, phone, shelterKey, shelterName).run();
     const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(res.meta.last_row_id).first();
     return { token: await newSession(env, user.id), user: publicUser(user, env) };
 }
@@ -214,19 +226,20 @@ async function surveySummary(env) {
 // ---------- 커뮤니티 ----------
 async function listPosts(url, env) {
     const kind = url.searchParams.get('kind');
-    const sql = 'SELECT p.id, p.kind, p.title, substr(p.body, 1, 120) AS preview, p.created_at, u.name, u.role, u.shelter_name, ' +
+    const sql = 'SELECT p.id, p.kind, p.title, substr(p.body, 1, 120) AS preview, p.created_at, u.nickname, u.role, u.shelter_name, ' +
         '(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comments FROM posts p JOIN users u ON u.id = p.user_id ' +
         (KINDS.indexOf(kind) >= 0 ? 'WHERE p.kind = ? ' : '') + 'ORDER BY p.id DESC LIMIT 50';
     const st = env.DB.prepare(sql);
     const rows = (await (KINDS.indexOf(kind) >= 0 ? st.bind(kind) : st).all()).results;
     return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, preview: r.preview, createdAt: r.created_at, comments: r.comments, author: authorOf(r) }));
 }
-function authorOf(r) { return r.role === 'shelter' ? (r.shelter_name || '보호소') + ' · ' + r.name : r.name; }
+// 커뮤니티에는 실명 대신 닉네임만 (보호소 계정은 보호소 이름을 함께)
+function authorOf(r) { const n = r.nickname || '회원'; return r.role === 'shelter' ? (r.shelter_name || '보호소') + ' · ' + n : n; }
 
 async function getPost(id, env) {
-    const p = await env.DB.prepare('SELECT p.*, u.name, u.role, u.shelter_name FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?').bind(id).first();
+    const p = await env.DB.prepare('SELECT p.*, u.nickname, u.role, u.shelter_name FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?').bind(id).first();
     if (!p) fail(404, '글이 없어요');
-    const cs = (await env.DB.prepare('SELECT c.id, c.body, c.created_at, c.user_id, u.name, u.role, u.shelter_name FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.id').bind(id).all()).results;
+    const cs = (await env.DB.prepare('SELECT c.id, c.body, c.created_at, c.user_id, u.nickname, u.role, u.shelter_name FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.id').bind(id).all()).results;
     return {
         id: p.id, kind: p.kind, title: p.title, body: p.body, createdAt: p.created_at, userId: p.user_id, author: authorOf(p),
         comments: cs.map((c) => ({ id: c.id, body: c.body, createdAt: c.created_at, userId: c.user_id, author: authorOf(c) }))
@@ -239,7 +252,7 @@ async function route(request, env, url) {
     const method = request.method;
     // 본문이 없는 요청(로그아웃 등)은 빈 객체로 본다
     let body = {};
-    if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+    if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
         const raw = await request.text();
         if (raw) { try { body = JSON.parse(raw); } catch (e) { fail(400, '형식 오류'); } }
         if (!body || typeof body !== 'object') fail(400, '형식 오류');
@@ -254,6 +267,34 @@ async function route(request, env, url) {
         return { ok: true };
     }
     if (path === '/api/me' && method === 'GET') return { user: publicUser(await need(request, env), env) };
+    // 마이페이지: 이름·연락처 바꾸기
+    if (path === '/api/me' && method === 'PATCH') {
+        const user = await need(request, env);
+        const name = body.name === undefined ? user.name : text(body.name, '이름', 1, 40);
+        const phone = body.phone === undefined ? user.phone : optText(body.phone, 30);
+        let nickname = user.nickname;
+        if (body.nickname !== undefined) { nickname = nicknameOf(body.nickname); await nicknameFree(env, nickname, user.id); }
+        await env.DB.prepare('UPDATE users SET name = ?, nickname = ?, phone = ? WHERE id = ?').bind(name, nickname, phone, user.id).run();
+        return { user: publicUser(await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first(), env) };
+    }
+    // 회원탈퇴: 비밀번호를 한 번 더 확인하고, 계정과 그 계정이 남긴 것(입양 관심·글·댓글·만족도·성격 메모·로그인)을 모두 지운다
+    if (path === '/api/me' && method === 'DELETE') {
+        const user = await need(request, env);
+        const hash = await hashPassword(typeof body.password === 'string' ? body.password : '', user.pw_salt);
+        // 401은 '로그인이 풀림'으로 쓰이므로, 비밀번호 확인 실패는 400으로 알린다
+        if (!sameHash(hash, user.pw_hash)) fail(400, '비밀번호가 맞지 않아요');
+        await env.DB.batch([
+            env.DB.prepare('DELETE FROM notes WHERE user_id = ?').bind(user.id),
+            env.DB.prepare('DELETE FROM comments WHERE user_id = ?').bind(user.id),
+            env.DB.prepare('DELETE FROM comments WHERE post_id IN (SELECT id FROM posts WHERE user_id = ?)').bind(user.id),
+            env.DB.prepare('DELETE FROM posts WHERE user_id = ?').bind(user.id),
+            env.DB.prepare('DELETE FROM interests WHERE user_id = ?').bind(user.id),
+            env.DB.prepare('DELETE FROM surveys WHERE user_id = ?').bind(user.id),
+            env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+            env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)
+        ]);
+        return { ok: true };
+    }
 
     // 입양 희망자
     if (path === '/api/interests' && method === 'POST') return sendInterest(body, await need(request, env, 'adopter'), env);
@@ -319,8 +360,8 @@ async function route(request, env, url) {
     if (path === '/api/admin/shelters' && method === 'GET') {
         const user = await need(request, env);
         if (!isAdmin(user, env)) fail(403, '관리자만 볼 수 있어요');
-        return (await env.DB.prepare("SELECT id, email, name, phone, shelter_key, shelter_name, verified, verified_at, verify_note, created_at FROM users WHERE role = 'shelter' ORDER BY verified ASC, id DESC").all()).results
-            .map((u) => ({ id: u.id, email: u.email, name: u.name, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name, verified: u.verified, verifiedAt: u.verified_at, note: u.verify_note, createdAt: u.created_at }));
+        return (await env.DB.prepare("SELECT id, email, name, nickname, phone, shelter_key, shelter_name, verified, verified_at, verify_note, created_at FROM users WHERE role = 'shelter' ORDER BY verified ASC, id DESC").all()).results
+            .map((u) => ({ id: u.id, email: u.email, name: u.name, nickname: u.nickname, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name, verified: u.verified, verifiedAt: u.verified_at, note: u.verify_note, createdAt: u.created_at }));
     }
     if ((m = /^\/api\/admin\/shelters\/(\d+)$/.exec(path)) && method === 'POST') {
         const user = await need(request, env);

@@ -15,11 +15,42 @@ var state = {
 };
 
 // ---------- 저장 (설문·좋아요는 이 브라우저에만 저장한다. 서버에 보내는 것은 account.js에서 사용자가 누를 때만) ----------
+// 설문 답·좋아요·플랜은 로그인한 계정마다 따로 저장한다. 로그인하지 않으면 아무것도 저장·표시하지 않는다
+function userKeys() { return ['profile', 'likes', 'daily', 'surveyDone', 'curious', 'plan']; }
+function storeKey(key) {
+    if (userKeys().indexOf(key) < 0) return 'sogaeting.' + key;
+    var a = null;
+    try { a = JSON.parse(localStorage.getItem('sogaeting.auth')); } catch (e) { /* 없음 */ }
+    return a && a.user ? 'sogaeting.u' + a.user.id + '.' + key : null;
+}
 function load(key) {
-    try { return JSON.parse(localStorage.getItem('sogaeting.' + key)); } catch (e) { return null; }
+    var k = storeKey(key);
+    if (!k) return null;
+    try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; }
 }
 function save(key, value) {
-    try { localStorage.setItem('sogaeting.' + key, JSON.stringify(value)); } catch (e) { /* 저장이 막혀도 화면은 동작 */ }
+    var k = storeKey(key);
+    if (!k) return;
+    try { localStorage.setItem(k, JSON.stringify(value)); } catch (e) { /* 저장이 막혀도 화면은 동작 */ }
+}
+// 로그인 전에 쓰던 옛 저장값(계정 없이 저장된 설문·좋아요 등)은 지운다
+try { userKeys().forEach(function (k) { localStorage.removeItem('sogaeting.' + k); }); } catch (e) { /* 무시 */ }
+// 로그인·로그아웃할 때 그 계정의 설문·좋아요를 다시 불러온다
+function reloadUserState() {
+    state.profile = load('profile') || {};
+    state.likes = load('likes') || [];
+    state.curious = load('curious') || [];
+    state.ranked = [];
+    state.index = 0;
+}
+// 사전 질문지는 로그인한 입양 희망자만
+function needAdopter(then) {
+    if (typeof me !== 'function') return false;
+    var u = me();
+    if (u && u.role === 'adopter') return false;
+    if (u) { toast('사전 질문지와 카드는 입양 희망자 계정으로 쓸 수 있어요'); return true; }
+    renderAuth('login', then, 'adopter');
+    return true;
 }
 function todayKey() {
     var d = new Date();
@@ -157,8 +188,8 @@ function toggleSize(list, size) {
 }
 
 function renderStep() {
-    state.navKey = 'survey';
-    if (typeof markSide === 'function') markSide('survey');
+    if (needAdopter(function () { renderStep(); })) return;
+    if (typeof setHere === 'function') setHere('survey'); else state.navKey = 'survey';
     var step = STEPS[state.step];
     Object.keys(DEFAULTS).forEach(function (k) { if (state.profile[k] === undefined) state.profile[k] = DEFAULTS[k]; });
     app.innerHTML =
@@ -251,7 +282,8 @@ app.addEventListener('click', function (e) {
         return;
     }
     if (e.target.id === 'next') {
-        if (state.step < STEPS.length - 1) { state.step++; renderStep(); } else renderResult();
+        if (state.step < STEPS.length - 1) { state.step++; renderStep(); }
+        else { save('surveyDone', true); if (typeof renderSide === 'function') renderSide(); renderResult(); }
     }
     if (e.target.id === 'prev') { state.step--; renderStep(); }
     if (e.target.id === 'use-loc') useMyLocation();
@@ -298,8 +330,7 @@ var LEVEL_TEXT = {
 };
 
 function renderResult() {
-    state.navKey = 'result';
-    if (typeof markSide === 'function') markSide('result');
+    if (typeof setHere === 'function') setHere('result'); else state.navKey = 'result';
     var p = state.profile;
     var level = readinessLevel(p);
     var reasons = level === 'like' ? [] : notReadyReasons(p);
@@ -332,7 +363,20 @@ function renderResult() {
 }
 
 // ---------- 소개팅 카드 ----------
+// 사전 질문지를 끝까지(결과 보기까지) 한 사람만 카드를 본다. 답이 빠진 단계가 있으면 그 단계로 보낸다
+function surveyDone() {
+    return !!load('surveyDone') && STEPS.every(stepDone);
+}
+function needSurvey() {
+    if (surveyDone()) return false;
+    var i = STEPS.findIndex(function (s) { return !stepDone(s); });
+    state.step = i < 0 ? STEPS.length - 1 : i;
+    toast('사전 질문지를 끝까지 하면 카드가 열려요');
+    renderStep();
+    return true;
+}
 function startDeck() {
+    if (needSurvey()) return;
     if (readinessLevel(state.profile) === 'guide') { renderResult(); return; }
     state.ranked = rankPets(state.profile, state.pets).filter(function (r) { return state.likes.indexOf(r.pet.id) < 0; });
     state.index = 0;
@@ -411,8 +455,8 @@ function cardHtml(r) {
 }
 
 function renderDeck() {
-    state.navKey = 'deck';
-    if (typeof markSide === 'function') markSide('deck');
+    if (needSurvey()) return;
+    if (typeof setHere === 'function') setHere('deck'); else state.navKey = 'deck';
     var left = likesLeft();
     var ready = readyToLike(state.profile);
     var head = '<div class="deck-head"><p>주변 <b>' + state.ranked.length + '</b>마리 · ' +
@@ -597,8 +641,8 @@ function showMatch(r) {
 }
 
 function renderMatches() {
-    state.navKey = 'matches';
-    if (typeof markSide === 'function') markSide('matches');
+    if (needAdopter(function () { renderMatches(); })) return;
+    if (typeof setHere === 'function') setHere('matches'); else state.navKey = 'matches';
     var rows = rankPets(Object.assign({}, state.profile, { maxKm: 100000, keepUnknown: true, wantSpecies: '상관없음' }), state.pets)
         .filter(function (r) { return state.likes.indexOf(r.pet.id) >= 0; });
     app.innerHTML = '<section class="screen"><p class="part">내 매칭</p><h1>만나러 갈 아이 ' + rows.length + '</h1>' +
@@ -614,13 +658,13 @@ function renderMatches() {
 
 // ---------- 시작 ----------
 function renderHome() {
-    state.navKey = 'home';
-    if (typeof markSide === 'function') markSide('home');
+    if (typeof setHere === 'function') setHere('home'); else state.navKey = 'home';
     app.innerHTML = '<section class="screen home">' +
         '<p class="part">딱딱한 공고 대신, 소개팅처럼</p>' +
         '<h1>나와 잘 맞는 아이를<br>소개받아 보세요</h1>' +
         '<p class="q-desc">질문 몇 개로 내 생활에 맞는 보호소 아이들을 만나요. 만남은 가볍게, 입양은 신중하게.</p>' +
-        '<div class="nav"><button type="button" class="btn" id="start">사전 질문지 시작하기</button></div>' +
+        '<div class="nav"><button type="button" class="btn" id="start">' + (me() ? '사전 질문지 시작하기' : '로그인하고 사전 질문지 시작하기') + '</button></div>' +
+        (me() ? '' : '<p class="q-desc">사전 질문지와 소개팅 카드는 로그인한 뒤에 쓸 수 있어요. 처음이면 회원가입부터 해 주세요.</p>') +
         (state.likes.length ? '<button type="button" class="link" id="home-matches">내 매칭 ' + state.likes.length + '</button>' : '') +
         (me() && me().role === 'shelter' ? '<button type="button" class="btn ghost" data-go="shelter">보호소 화면 열기</button>' : '') +
         '<button type="button" class="link" data-go="community">커뮤니티 · 입양 후기와 질문</button>' +
