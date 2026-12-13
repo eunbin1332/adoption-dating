@@ -76,7 +76,7 @@ function renderSide() {
         (u ? sideItem('account', '마이페이지') + '<button type="button" class="side-item" id="side-logout">로그아웃</button>' :
             sideItem('login', '로그인') + sideItem('signup', '회원가입'));
     var out = document.getElementById('side-logout');
-    if (out) out.onclick = logout;
+    if (out) out.onclick = askLogout;
     markSide(state.shelterTab && state.navKey && state.navKey.indexOf('shelter') === 0 ? 'shelter-' + state.shelterTab : state.navKey);
 }
 function markSide(key) {

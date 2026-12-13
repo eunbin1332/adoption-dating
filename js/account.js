@@ -49,6 +49,10 @@ function setAuth(a) {
     reloadUserState();
     renderTopNav();
 }
+// 사용자가 로그아웃을 눌렀을 때: 한 번 더 묻는다
+function askLogout() {
+    if (window.confirm('로그아웃할까요?')) logout();
+}
 function logout() {
     api('POST', '/api/logout').catch(function () { /* 토큰은 어차피 지운다 */ });
     setAuth(null);
@@ -230,7 +234,7 @@ function renderAccount() {
         '<p class="form-error" id="mp-error" role="alert"></p>' +
         '<button type="button" class="btn danger-btn" id="mp-delete">탈퇴하기</button></details></section>';
 
-    document.getElementById('acc-logout').onclick = logout;
+    document.getElementById('acc-logout').onclick = askLogout;
     document.getElementById('mp-save').onclick = function () {
         api('PATCH', '/api/me', { nickname: document.getElementById('mp-nick').value, name: document.getElementById('mp-name').value, phone: document.getElementById('mp-phone').value }).then(function (r) {
             auth.user = r.user;
@@ -246,6 +250,7 @@ function renderAccount() {
         var err = document.getElementById('mp-error');
         var pw = document.getElementById('mp-pw').value;
         if (!pw) { err.textContent = '비밀번호를 입력해 주세요'; return; }
+        if (!window.confirm('정말 탈퇴할까요?\n계정과 보낸 입양 관심, 쓴 글과 댓글, 만족도가 모두 지워지고 되돌릴 수 없어요.')) return;
         var id = u.id;
         api('DELETE', '/api/me', { password: pw }).then(function () {
             // 이 기기에 남은 이 계정의 설문·좋아요·플랜도 지운다
