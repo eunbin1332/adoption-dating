@@ -7,6 +7,23 @@ var auth = load('auth'); // { token, user }
 var STATUS_TEXT = { new: '새 신청', contacted: '연락함', visited: '방문함', adopted: '입양함', closed: '종료' };
 var STAGE_TEXT = { contacted: '보호소와 연락함', visited: '만나 봄', adopted: '입양함', gave_up: '입양 안 하기로 함' };
 var KIND_TEXT = { review: '입양 후기', question: '질문', free: '자유' };
+var KIND_DESC = {
+    all: '입양 후기, 입양 전 질문, 자유 이야기를 모두 보여요.',
+    review: '입양한 아이와의 첫날, 첫 주, 한 달 이야기. 처음 입양하는 사람에게 가장 도움이 돼요.',
+    question: '입양 전에 궁금한 점을 물어보세요. 먼저 입양한 사람이 답해 줄 수 있어요.',
+    free: '반려 생활, 보호소 봉사, 사진 이야기 등 자유롭게 남겨요.'
+};
+var KIND_EMPTY = {
+    all: '아직 글이 없어요. 첫 이야기를 남겨 주세요.',
+    review: '아직 입양 후기가 없어요. 아이를 데려온 날의 이야기를 첫 후기로 남겨 주세요.',
+    question: '아직 질문이 없어요. 입양 가이드에 없는 궁금한 점을 물어보세요.',
+    free: '아직 자유 글이 없어요.'
+};
+var KIND_HINT = {
+    review: '어떤 아이를 만났나요? 첫 주에 어려웠던 점과 도움이 된 것을 적어 주세요.',
+    question: '입양 전에 궁금한 점을 적어 주세요. (예: 처음 키우는데 성견이 괜찮을까요?)',
+    free: '자유롭게 적어 주세요.'
+};
 
 // ---------- 서버 ----------
 function apiUrl() { return (window.CONFIG && window.CONFIG.apiUrl) || API_URL; }
@@ -196,19 +213,11 @@ function renderAccount() {
 
         (adopter ?
             '<h2>내 위치와 거리</h2>' +
-            '<p class="q-desc">선택한 위치: <b id="loc-name">' + esc(p.loc.name) + '</b></p>' +
-            (window.CONFIG && window.CONFIG.kakaoKey ?
-                '<div class="loc-search"><input type="text" id="loc-query" placeholder="주소나 장소 검색 (예: 부경대학교)"><button type="button" class="btn ghost" id="loc-find">찾기</button></div>' +
-                '<div id="map" class="map"></div><p class="q-desc">지도를 눌러 위치를 직접 고를 수도 있어요.</p>' : '') +
-            '<button type="button" class="btn ghost" id="use-loc">내 위치 쓰기</button>' +
-            '<label class="field inline">만나러 갈 수 있는 거리 <select id="mp-km">' + [5, 10, 20, 40].map(function (k) {
-                return '<option value="' + k + '"' + (p.maxKm === k ? ' selected' : '') + '>' + k + 'km</option>';
-            }).join('') + '</select></label>' +
-            '<p class="near" id="near-count">' + nearText() + '</p>' +
+            locationBlockHtml(p) +
 
             '<h2>사전 질문지</h2>' +
             '<p class="q-desc">' + (surveyDone() ? '질문지를 끝냈어요. 생활이나 준비 상황이 바뀌면 다시 답해 주세요. 매칭 점수와 좋아요 가능 여부가 새 답으로 바뀌어요.' : '아직 질문지를 끝내지 않았어요. 끝내야 소개팅 카드가 열려요.') + '</p>' +
-            '<div class="row-btns"><button type="button" class="btn ghost" data-nav="survey">' + (surveyDone() ? '사전 질문지 다시 하기' : '사전 질문지 하기') + '</button>' +
+            '<div class="row-btns"><button type="button" class="btn ghost" data-nav="' + (surveyDone() ? 'survey-redo' : 'survey') + '">' + (surveyDone() ? '사전 질문지 다시 하기' : '사전 질문지 하기') + '</button>' +
             (surveyDone() ? '<button type="button" class="btn ghost" data-nav="result">내 결과 보기</button>' : '') + '</div>' :
             '<div class="row-btns"><button type="button" class="btn" data-nav="shelter">보호소 화면</button></div>') +
         (u.admin ? '<button type="button" class="btn ghost" data-nav="admin">관리자 · 보호소 승인</button>' : '') +
@@ -231,13 +240,7 @@ function renderAccount() {
         }).catch(function (e) { toast(e.message); });
     };
     if (adopter) {
-        document.getElementById('mp-km').onchange = function () {
-            state.profile.maxKm = +this.value;
-            save('profile', state.profile);
-            document.getElementById('near-count').innerHTML = nearText();
-            state.ranked = [];
-        };
-        initLocationMap();
+        bindLocationBlock();
     }
     document.getElementById('mp-delete').onclick = function () {
         var err = document.getElementById('mp-error');
@@ -501,12 +504,21 @@ function drawShelterNotes(body) {
 function renderCommunity(kind) {
     setHere('community');
     app.innerHTML = '<section class="screen"><p class="part">커뮤니티</p><h1>입양 이야기</h1>' +
+        '<p class="q-desc">입양을 고민하는 사람과 먼저 입양한 사람이 닉네임으로 이야기를 나눠요.</p>' +
         '<div class="stats" id="stats"></div>' +
+        '<div class="first-box"><p class="fit-title">처음 입양한다면</p>' +
+        '<p class="q-desc">입양 전에 확인할 것과 보호소에 물어보면 좋은 질문을 먼저 읽어 보세요.</p>' +
+        '<button type="button" class="link" data-nav="guide">입양 가이드 보기 →</button></div>' +
         '<div class="tabs">' + ['all', 'review', 'question', 'free'].map(function (k) {
             return '<button type="button" class="tab' + (kind === k ? ' on' : '') + '" data-kind="' + k + '">' + (k === 'all' ? '전체' : KIND_TEXT[k]) + '</button>';
         }).join('') + '</div>' +
+        '<p class="q-desc kind-desc">' + KIND_DESC[kind] + '</p>' +
         '<button type="button" class="btn" id="write">글쓰기</button>' +
-        '<div id="posts"><p class="q-desc">불러오는 중…</p></div></section>';
+        '<div id="posts"><p class="q-desc">불러오는 중…</p></div>' +
+        '<details class="rules"><summary>커뮤니티에서 지켜 주세요</summary><ul>' +
+        '<li>내 연락처나 다른 사람의 개인 정보는 적지 않아요. 입양 연락은 보호소를 통해 해요.</li>' +
+        '<li>동물을 사고팔거나 개인 분양을 하는 글은 올리지 않아요.</li>' +
+        '<li>보호소나 다른 사람에 대한 글은 겪은 사실 그대로 적어요.</li></ul></details></section>';
     app.querySelector('.tabs').onclick = function (e) { var t = e.target.closest('[data-kind]'); if (t) renderCommunity(t.dataset.kind); };
     document.getElementById('write').onclick = function () { requireLogin(null, function () { renderWrite(kind === 'all' ? 'review' : kind); }); };
     drawStats(document.getElementById('stats'));
@@ -517,7 +529,7 @@ function renderCommunity(kind) {
             return '<button type="button" class="post-row" data-post="' + p.id + '"><span class="pill">' + KIND_TEXT[p.kind] + '</span>' +
                 '<b>' + esc(p.title) + '</b><small>' + esc(p.preview) + '</small>' +
                 '<small class="meta">' + esc(p.author) + ' · ' + dateText(p.createdAt) + (p.comments ? ' · 댓글 ' + p.comments : '') + '</small></button>';
-        }).join('') : '<p class="q-desc">아직 글이 없어요. 첫 글을 남겨 주세요.</p>';
+        }).join('') : '<div class="empty"><p>' + KIND_EMPTY[kind] + '</p></div>';
         box.onclick = function (e) { var r = e.target.closest('[data-post]'); if (r) renderPost(+r.dataset.post); };
     }).catch(function (e) { document.getElementById('posts').innerHTML = '<p class="form-error">' + esc(e.message) + '</p>'; });
 }
@@ -542,7 +554,7 @@ function renderWrite(kind) {
             return '<button type="button" class="chip' + (k === kind ? ' on' : '') + '" data-kind="' + k + '">' + KIND_TEXT[k] + '</button>';
         }).join('') + '</div>' +
         '<label class="field">제목<input type="text" id="w-title" maxlength="80"></label>' +
-        '<label class="field">내용<textarea id="w-body" rows="8" maxlength="3000"></textarea></label>' +
+        '<label class="field">내용<textarea id="w-body" rows="8" maxlength="3000" placeholder="' + KIND_HINT[kind] + '"></textarea></label>' +
         '<p class="q-desc">다른 사람의 연락처나 개인 정보는 적지 말아 주세요.</p>' +
         '<p class="form-error" id="w-error" role="alert"></p>' +
         '<div class="nav"><button type="button" class="btn ghost" id="w-cancel">취소</button><button type="button" class="btn" id="w-submit">올리기</button></div></section>';
@@ -552,6 +564,7 @@ function renderWrite(kind) {
         if (!c) return;
         picked = c.dataset.kind;
         this.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('on', x === c); });
+        document.getElementById('w-body').placeholder = KIND_HINT[picked];
     };
     document.getElementById('w-cancel').onclick = function () { renderCommunity('all'); };
     document.getElementById('w-submit').onclick = function () {
@@ -668,6 +681,8 @@ function drawSurveyForm(box, r, prev) {
 }
 
 // ---------- 첫 30일 플랜 (입양한 날부터 날짜별 할 일, 이 브라우저에 저장) ----------
+// 아이마다 다르므로 우리 일정이 정답은 아니다: 보호소가 알려 준 방법을 먼저 따르도록 안내한다
+var PLAN_NOTE = '<p class="plan-note">아이마다 성격과 건강이 달라서 이 일정이 정답은 아니에요. 데려올 때 보호소에 이 아이에게 맞는 방법을 한 번 물어보고, 보호소가 알려 준 방법이 있으면 그 방법대로 하세요.</p>';
 var PLAN = [
     [0, '첫날', '조용한 곳에 잠자리·물·화장실을 마련하고, 보호소에서 먹던 사료를 그대로 줘요'],
     [1, '1~3일', '억지로 안거나 만지지 말고, 스스로 다가올 때까지 기다려요'],
@@ -696,7 +711,7 @@ function planBoxHtml(r) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
     var day = Math.round((today - start) / 864e5);
     return '<div class="plan-box"><p class="fit-title">첫 30일 플랜 · 입양 ' + (day >= 0 ? 'D+' + day : '') + '</p>' +
-        '<p class="q-desc">' + plan.adoptedAt.replace(/-/g, '.') + ' 입양</p><ul class="plan-list">' + PLAN.map(function (p, i) {
+        '<p class="q-desc">' + plan.adoptedAt.replace(/-/g, '.') + ' 입양 · 보호소가 알려 준 방법이 있으면 그 방법이 먼저예요</p><ul class="plan-list">' + PLAN.map(function (p, i) {
             var due = new Date(start.getTime() + p[0] * 864e5);
             var done = plan.done.indexOf(i) >= 0;
             var cls = done ? 'done' : (day > p[0] ? 'late' : (day >= p[0] - 1 ? 'now' : ''));

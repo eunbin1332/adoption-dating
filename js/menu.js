@@ -4,7 +4,11 @@
 // ---------- 화면 이동 ----------
 var NAV = {
     home: function () { renderHome(); },
-    survey: function () { state.step = 0; renderStep(); },
+    // 질문지를 이미 끝냈으면 바로 처음부터 지우지 않고 다시 할지 먼저 묻는다
+    survey: function () { if (surveyDone()) renderSurveyDone(); else { state.step = 0; renderStep(); } },
+    'survey-redo': function () { state.step = 0; renderStep(); },
+    location: function () { renderLocation(); },
+    guide: function () { renderGuide(); },
     result: function () { renderResult(); },
     deck: function () { startDeck(); }, // 질문지를 안 끝냈으면 startDeck이 질문지로 보낸다
     matches: function () { renderMatches(); },
@@ -55,8 +59,10 @@ function renderSide() {
         sideItem('deck', '소개팅 카드', surveyDone() ? '' : '질문지 먼저') +
         sideItem('matches', '내 매칭', state.likes.length || '') +
         sideItem('plan', '첫 30일 플랜', plans || '') +
+        sideItem('location', '내 위치 변경') +
         '<p class="side-title">둘러보기</p>' +
         sideItem('map', '보호소 지도') +
+        sideItem('guide', '입양 가이드') +
         sideItem('community', '커뮤니티') +
         sideItem('about', '웹사이트 정보') +
         '<p class="side-title">보호소 담당자</p>' +
@@ -98,6 +104,7 @@ function renderPlans() {
     var plans = load('plan') || {};
     var ids = Object.keys(plans);
     app.innerHTML = '<section class="screen"><p class="part">첫 30일 플랜</p><h1>입양 후 30일, 날짜별로 챙길 일</h1>' +
+        PLAN_NOTE +
         (ids.length ? ids.map(function (id) {
             var pet = state.pets.find(function (p) { return p.id === id; });
             return '<div class="match-item"><h2>' + (pet ? esc(pet.kindName) + ' · ' + (pet.age === 0 ? '1살 미만' : (pet.age === null ? '' : pet.age + '살')) + ' · ' + esc(pet.careNm) : '공고가 내려간 아이 (' + esc(id) + ')') + '</h2>' +
@@ -108,7 +115,7 @@ function renderPlans() {
             '<div class="nav"><button type="button" class="btn" data-nav="matches">내 매칭으로</button></div>') +
         // 입양 전에도 미리 볼 수 있게: 내 위치 근처 동물병원(첫 검진)과 동물등록 대행업체(30일 안 등록)
         '<h2 id="after-title">입양 후 가까운 곳</h2>' +
-        '<p class="q-desc">' + esc((state.profile.loc || DEFAULT_LOC).name) + ' 기준이에요. 위치는 마이페이지에서 바꿀 수 있어요.</p>' +
+        '<p class="q-desc">' + esc((state.profile.loc || DEFAULT_LOC).name) + ' 기준이에요. <button type="button" class="link" data-nav="location">내 위치 변경</button></p>' +
         '<div class="after-info"></div>' +
         '<p class="source-note">동물등록: 동물보호법에 따라 2개월령 이상 개는 소유한 날부터 30일 안에 등록해야 해요. 입양비 지원 조건은 지자체마다 달라요.</p></section>';
     var box = app.querySelector('.after-info');
@@ -138,7 +145,8 @@ function renderShelterMap() {
     var loc = state.profile.loc || DEFAULT_LOC;
     var hasKey = window.CONFIG && window.CONFIG.kakaoKey;
     app.innerHTML = '<section class="screen"><p class="part">보호소 지도</p><h1>가까운 보호소와 아이들</h1>' +
-        '<p class="q-desc">' + esc(loc.name || '기준 위치') + ' 기준 · 지금 공고가 있는 보호소 ' + list.length + '곳. 숫자는 보호 중인 아이 수예요.</p>' +
+        '<div class="loc-bar"><span>기준 위치 <b>' + esc(loc.name || '기준 위치') + '</b></span><button type="button" class="btn ghost small" data-nav="location">내 위치 변경</button></div>' +
+        '<p class="q-desc">지금 공고가 있는 보호소 ' + list.length + '곳, 가까운 순이에요. 지도의 숫자는 보호 중인 아이 수예요.</p>' +
         (hasKey ? '<div id="shelter-map" class="map tall"></div>' : '') +
         '<div id="shelter-info"></div>' +
         '<ul class="shelter-list">' + list.slice(0, 40).map(function (s) {
@@ -188,6 +196,88 @@ function renderShelterMap() {
         var el = document.getElementById('shelter-map');
         if (el) el.textContent = '카카오맵을 불러오지 못했어요. 아래 목록에서 보호소를 고를 수 있어요.';
     });
+}
+
+// ---------- 사전 질문지를 이미 끝냈을 때 ----------
+function renderSurveyDone() {
+    setHere('survey');
+    app.innerHTML = '<section class="screen"><p class="part">사전 질문지</p><h1>사전 질문지를 이미 끝냈어요</h1>' +
+        '<p class="q-desc">처음부터 다시 답할까요? 다시 하면 매칭 점수와 좋아요 가능 여부가 새 답으로 바뀌어요. 지금 답은 다시 할 때 그대로 채워져 있어서 바뀐 것만 고치면 돼요.</p>' +
+        '<div class="row-btns"><button type="button" class="btn" data-nav="survey-redo">다시 하기</button>' +
+        '<button type="button" class="btn ghost" data-nav="result">내 결과 보기</button>' +
+        '<button type="button" class="btn ghost" data-nav="deck">소개팅 카드로</button></div></section>';
+}
+
+// ---------- 내 위치 변경 (마이페이지와 같은 위치·거리 칸) ----------
+function locationBlockHtml(p) {
+    if (!p.loc) p.loc = DEFAULT_LOC;
+    return '<p class="q-desc">선택한 위치: <b id="loc-name">' + esc(p.loc.name) + '</b></p>' +
+        (window.CONFIG && window.CONFIG.kakaoKey ?
+            '<div class="loc-search"><input type="text" id="loc-query" placeholder="주소나 장소 검색 (예: 부경대학교)"><button type="button" class="btn ghost" id="loc-find">찾기</button></div>' +
+            '<div id="map" class="map"></div><p class="q-desc">지도를 눌러 위치를 직접 고를 수도 있어요.</p>' : '') +
+        '<button type="button" class="btn ghost" id="use-loc">지금 내 위치 쓰기</button>' +
+        '<label class="field inline">만나러 갈 수 있는 거리 <select id="mp-km">' + [5, 10, 20, 40].map(function (k) {
+            return '<option value="' + k + '"' + (p.maxKm === k ? ' selected' : '') + '>' + k + 'km</option>';
+        }).join('') + '</select></label>' +
+        '<p class="near" id="near-count">' + nearText() + '</p>';
+}
+function bindLocationBlock() {
+    var km = document.getElementById('mp-km');
+    if (km) km.onchange = function () {
+        state.profile.maxKm = +this.value;
+        save('profile', state.profile);
+        document.getElementById('near-count').innerHTML = nearText();
+        state.ranked = [];
+    };
+    initLocationMap();
+}
+function renderLocation() {
+    var u = me();
+    if (!state.profile.maxKm) state.profile.maxKm = 20;
+    app.innerHTML = '<section class="screen"><p class="part">내 위치 변경</p><h1>어디서 출발하나요?</h1>' +
+        '<p class="q-desc">카드의 거리, 보호소 지도, 입양 후 가까운 곳이 모두 이 위치를 기준으로 바뀌어요.' + (u ? '' : ' 로그인하지 않으면 이 화면을 닫을 때까지만 쓰여요.') + '</p>' +
+        locationBlockHtml(state.profile) +
+        '<div class="row-btns"><button type="button" class="btn" data-nav="deck">소개팅 카드로</button><button type="button" class="btn ghost" data-nav="map">보호소 지도로</button></div></section>';
+    bindLocationBlock();
+}
+
+// ---------- 입양 가이드: 처음 입양하는 사람을 위한 준비와 보호소에 물어볼 질문 ----------
+var GUIDE = [
+    ['입양 전에 확인해요', [
+        '가족 모두가 입양에 동의했나요? 알레르기가 있는 사람은 없나요?',
+        '지금 사는 집에서 키워도 되나요? (전세·월세라면 집주인 허락)',
+        '10년 이상 함께할 수 있나요? 이사·취업·결혼 같은 변화가 생겨도요',
+        '혼자 두는 시간이 길 때 돌봐 줄 사람이나 방법이 있나요?',
+        '매달 드는 돈과 갑자기 아플 때 병원비를 낼 수 있나요? (사전 질문지 결과의 첫해 비용 참고)'
+    ]],
+    ['보호소에 물어보면 좋은 질문', [
+        '건강: 지금 앓는 병이나 치료 중인 것, 접종·중성화 여부, 먹는 약이 있나요?',
+        '성격: 사람·아이·다른 동물을 만났을 때 어떻게 행동하나요? 무서워하는 것이 있나요?',
+        '생활: 하루 산책은 얼마나, 배변은 어디서 하나요? 혼자 있을 때는 어떤가요?',
+        '먹는 것: 지금 먹는 사료와 양, 간식, 피해야 할 음식이 있나요?',
+        '절차: 입양 신청서, 상담·교육, 데려가는 날 필요한 준비물과 비용은요?',
+        '입양 후: 적응이 어려울 때 연락해도 되나요? 지자체 입양비 지원을 받을 수 있나요?'
+    ]],
+    ['처음 만나러 갈 때', [
+        '같이 살 가족과 함께 가요. 다른 동물이 있다면 만나게 해도 되는지 먼저 물어봐요',
+        '바로 안거나 만지기보다 아이가 먼저 냄새를 맡고 다가오게 기다려요',
+        '한 번 만나고 정하기 어렵다면 다시 방문해도 되는지 물어봐요'
+    ]],
+    ['데려오는 날 준비물', [
+        '이동장(캐리어)이나 목줄·하네스, 인식표',
+        '보호소에서 먹던 사료 조금 (갑자기 바꾸면 배탈이 날 수 있어요)',
+        '물그릇·밥그릇, 배변 패드나 고양이 모래, 조용한 잠자리',
+        '보호소에서 받은 접종·진료 기록'
+    ]]
+];
+function renderGuide() {
+    app.innerHTML = '<section class="screen"><p class="part">입양 가이드</p><h1>처음 입양한다면</h1>' +
+        '<p class="q-desc">입양 전에 스스로 확인할 것과 보호소에 물어보면 좋은 질문을 모았어요. 아이마다 다르니, 보호소가 알려 주는 내용을 가장 먼저 따르세요.</p>' +
+        GUIDE.map(function (g, gi) {
+            return '<h2>' + g[0] + '</h2><ul class="guide-list' + (gi === 1 ? ' ask' : '') + '">' + g[1].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
+        }).join('') +
+        '<p class="q-desc">더 궁금한 점은 커뮤니티에 질문으로 남기거나, 매칭 창의 전화하기로 보호소에 직접 물어보세요.</p>' +
+        '<div class="row-btns"><button type="button" class="btn ghost" data-nav="community">커뮤니티</button><button type="button" class="btn ghost" data-nav="plan">첫 30일 플랜</button></div></section>';
 }
 
 // ---------- 웹사이트 정보 ----------

@@ -321,3 +321,22 @@ details.danger { display: flex; flex-direction: column; gap: 8px; }
 
 /* 첫 30일 플랜 화면에는 h2 제목이 따로 있어 안쪽 제목은 숨김 */
 #after-title ~ .after-info > .fit-title:first-child { display: none; }
+
+/* 보호소 지도·내 위치 변경 */
+.loc-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; background: #f2f2f0; font-size: 14px; }
+.loc-bar b { color: var(--ink); }
+.btn.small { padding: 6px 12px; font-size: 14px; min-height: 0; width: auto; }
+/* 첫 30일 플랜: 보호소가 알려 준 방법이 먼저 */
+.plan-note { border-left: 4px solid var(--orange); background: #fff6ef; padding: 10px 12px; font-size: 14px; color: var(--ink); }
+/* 입양 가이드 */
+.guide-list { margin: 0; padding: 0 0 0 4px; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
+.guide-list li { padding: 0 0 0 22px; position: relative; }
+.guide-list li::before { content: ''; position: absolute; left: 0; top: 4px; width: 12px; height: 12px; border: 2px solid var(--blue); }
+.guide-list.ask li::before { border-radius: 50%; border-color: var(--orange); }
+/* 커뮤니티 */
+.first-box { border: 2px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.kind-desc { margin: 0; }
+.empty { border: 2px dashed var(--line); padding: 20px 14px; text-align: center; font-size: 14px; color: var(--sub); }
+.rules { font-size: 13px; color: var(--sub); }
+.rules summary { cursor: pointer; font-weight: 700; color: var(--text); }
+.rules ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
