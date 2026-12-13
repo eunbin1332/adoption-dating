@@ -203,7 +203,7 @@ dt { color: var(--sub); }
 .pick.on b { color: var(--blue); }
 dl.account { grid-template-columns: 70px 1fr; }
 
-.interest-box, .survey-box, .plan-box { display: flex; flex-direction: column; gap: 8px; }
+.interest-box, .survey-box, .plan-box, .fb-link { display: flex; flex-direction: column; gap: 8px; }
 .interest-form, .sent { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--paper); }
 .status { font-weight: 700; }
 .status.s-new { color: var(--sub); }

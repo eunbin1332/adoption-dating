@@ -322,7 +322,7 @@ function drawInterest(box, r) {
         requireLogin('adopter', function () {
             loadMine().then(function () {
                 // 로그인 화면을 거쳤으면 원래 화면으로 돌아와서 연다
-                if (!document.body.contains(box)) { renderMatches(); return; }
+                if (!document.body.contains(box)) { renderFeedback(); return; }
                 if (state.myInterests && state.myInterests[r.pet.id]) { drawInterest(box, r); return; }
                 drawInterestForm(box, r);
             });
@@ -505,7 +505,6 @@ function renderCommunity(kind) {
     setHere('community');
     app.innerHTML = '<section class="screen"><p class="part">커뮤니티</p><h1>입양 이야기</h1>' +
         '<p class="q-desc">입양을 고민하는 사람과 먼저 입양한 사람이 닉네임으로 이야기를 나눠요.</p>' +
-        '<div class="stats" id="stats"></div>' +
         '<div class="first-box"><p class="fit-title">처음 입양한다면</p>' +
         '<p class="q-desc">입양 전에 확인할 것과 보호소에 물어보면 좋은 질문을 먼저 읽어 보세요.</p>' +
         '<button type="button" class="link" data-nav="guide">입양 가이드 보기 →</button></div>' +
@@ -521,7 +520,6 @@ function renderCommunity(kind) {
         '<li>보호소나 다른 사람에 대한 글은 겪은 사실 그대로 적어요.</li></ul></details></section>';
     app.querySelector('.tabs').onclick = function (e) { var t = e.target.closest('[data-kind]'); if (t) renderCommunity(t.dataset.kind); };
     document.getElementById('write').onclick = function () { requireLogin(null, function () { renderWrite(kind === 'all' ? 'review' : kind); }); };
-    drawStats(document.getElementById('stats'));
     api('GET', '/api/posts' + (kind === 'all' ? '' : '?kind=' + kind)).then(function (list) {
         var box = document.getElementById('posts');
         if (!box) return;
@@ -538,12 +536,12 @@ function renderCommunity(kind) {
 function drawStats(box) {
     api('GET', '/api/surveys/summary').then(function (s) {
         if (!box || !document.body.contains(box)) return;
-        box.innerHTML = '<p class="fit-title">매칭 점수 검증 · 만족도 응답 ' + s.count + '개</p>' +
+        box.innerHTML = '<p class="fit-title">지금까지 모인 응답 ' + s.count + '개' + (s.count ? ' · 평균 만족도 ' + s.avg + ' / 5 · 입양함 ' + s.adopted + '명' : '') + '</p>' +
             (s.count ? '<table class="band-table">' + s.bands.map(function (b) {
                 return '<tr><th>매칭 ' + b.band + '점</th><td>' + (b.n ? '평균 만족도 <b>' + b.avg + '</b> / 5' : '응답 없음') + '</td><td class="q-desc">' + b.n + '명</td></tr>';
             }).join('') + '</table>' +
                 (s.offItems.length ? '<p class="q-desc">실제와 가장 달랐던 항목: ' + s.offItems.slice(0, 3).map(function (o) { return esc(o.item) + ' ' + o.n + '명'; }).join(', ') + '</p>' : '') :
-                '<p class="q-desc">아직 응답이 없어요. 아이를 만난 뒤 "내 매칭"에서 만족도를 남기면 여기에 모여, 매칭 점수 배점이 맞는지 확인하는 데 쓰여요.</p>');
+                '<p class="q-desc">아직 응답이 없어요. 첫 응답을 남겨 주세요.</p>');
     }).catch(function () { box.innerHTML = ''; });
 }
 
@@ -612,7 +610,45 @@ function renderPost(id) {
     }).catch(function (e) { app.innerHTML = '<section class="screen"><p class="form-error">' + esc(e.message) + '</p></section>'; });
 }
 
-// ---------- 만족도 (내 매칭에서, 아이를 만난 뒤) ----------
+// ---------- 매칭 만족도 설문조사 (따로 된 화면) ----------
+// 좋아요한 아이를 만난 뒤 만족도를 남기고, 모인 응답으로 매칭 점수 배점이 맞는지 본다
+function feedbackRows() {
+    return rankPets(Object.assign({}, state.profile, { maxKm: 100000, keepUnknown: true, wantSpecies: '상관없음' }), state.pets)
+        .filter(function (r) { return state.likes.indexOf(r.pet.id) >= 0; });
+}
+function renderFeedback() {
+    setHere('feedback');
+    var u = me();
+    var adopter = u && u.role === 'adopter';
+    var rows = adopter ? feedbackRows() : [];
+    app.innerHTML = '<section class="screen"><p class="part">매칭 만족도 설문</p><h1>만나 보니 어땠나요?</h1>' +
+        '<p class="q-desc">매칭 점수의 배점(활동량 30 · 다른 동물 25 · 외출 시간 20 · 키운 경험 15 · 집 형태 5 · 크기 5)은 입양 반환 이유 통계로 정했어요. 이 배점이 실제로 맞는지는 아이를 만나 본 사람만 알려 줄 수 있어요. 이름이나 연락처 없이 매칭 점수와 만족도만 모아요.</p>' +
+        '<h2>내가 답할 아이</h2>' +
+        (!u ? '<p class="q-desc">로그인하면 좋아요한 아이마다 만족도를 남길 수 있어요.</p><button type="button" class="btn ghost" data-nav="login">로그인</button>' :
+            !adopter ? '<p class="q-desc">설문은 입양 희망자 계정으로 남길 수 있어요. 아래 결과는 누구나 볼 수 있어요.</p>' :
+            rows.length ? rows.map(function (r) {
+                return '<div class="match-item"><h2>' + esc(r.pet.kindName) + ' · ' + (r.pet.age === null ? '' : (r.pet.age === 0 ? '1살 미만' : r.pet.age + '살') + ' · ') + esc(r.pet.careNm) + '</h2>' +
+                    '<p class="q-desc">매칭 점수 ' + r.match.score + '점</p>' + surveyBoxHtml(r) + '</div>';
+            }).join('') :
+            '<p class="q-desc">아직 좋아요한 아이가 없어요. 소개팅 카드에서 좋아요를 누르고, 보호소와 연락하거나 만나 본 뒤 여기서 남겨 주세요.</p><button type="button" class="btn ghost" data-nav="deck">소개팅 카드로</button>') +
+        '<h2>모인 결과</h2>' +
+        '<p class="q-desc">매칭 점수가 높을수록 만족도도 높으면 배점이 잘 맞는다는 뜻이에요. "실제와 가장 달랐던 항목"이 많이 나온 항목은 배점을 다시 살펴봐요.</p>' +
+        '<div class="stats" id="stats"></div></section>';
+    drawStats(document.getElementById('stats'));
+    if (rows.length) loadMine().then(function () { fillSurveyBoxes(rows); });
+}
+// 내 매칭에는 설문 대신 바로가기만 둔다 (남겼으면 남긴 만족도를 함께)
+function feedbackLinkHtml(r) { return '<div class="fb-link" data-id="' + esc(r.pet.id) + '"></div>'; }
+function fillFeedbackLinks() {
+    document.querySelectorAll('.fb-link').forEach(function (box) {
+        var done = state.mySurveys && state.mySurveys[box.dataset.id];
+        box.innerHTML = '<p class="fit-title">만난 뒤 어땠나요?</p>' + (done ?
+            '<p>남긴 만족도 <b>' + '★'.repeat(done.satisfaction) + '☆'.repeat(5 - done.satisfaction) + '</b> · ' + STAGE_TEXT[done.stage] + '</p>' : '') +
+            '<button type="button" class="' + (done ? 'link' : 'btn ghost') + '" data-nav="feedback">' + (done ? '매칭 만족도 설문에서 고치기' : '매칭 만족도 설문 남기기') + '</button>';
+    });
+}
+
+// ---------- 만족도 상자 (매칭 만족도 설문 화면 안) ----------
 function surveyBoxHtml(r) { return '<div class="survey-box" data-id="' + esc(r.pet.id) + '"></div>'; }
 function fillSurveyBoxes(rows) {
     document.querySelectorAll('.survey-box').forEach(function (box) {
@@ -674,7 +710,7 @@ function drawSurveyForm(box, r, prev) {
         }).then(function () { return loadMine(); }).then(function () {
             toast('고마워요. 매칭 점수 검증에 쓸게요');
             if (pick.stage === 'adopted' && !planOf(r.pet.id)) startPlan(r.pet.id, false);
-            renderMatches();
+            renderFeedback();
             renderSide();
         }).catch(function (e) { err.textContent = e.message; });
     };
@@ -691,7 +727,7 @@ var PLAN = [
     [14, '14일', '산책·놀이 시간을 조금씩 늘리고, 이름 부르기·앉아 같은 기본 훈련을 시작해요'],
     [21, '21일', '혼자 있는 시간을 짧게부터 연습해요 (분리불안 예방)'],
     [30, '30일', '동물등록: 2개월령 이상 개는 데려온 날부터 30일 안에 해야 해요 (고양이는 선택)'],
-    [30, '30일', '한 달 후기: 위에서 만족도를 다시 남겨 주세요'],
+    [30, '30일', '한 달 후기: 메뉴의 "매칭 만족도 설문"에 만족도를 다시 남겨 주세요'],
     [180, '6개월 안', '입양비 지원 신청 (지역마다 조건이 달라요)']
 ];
 function planOf(id) { return (load('plan') || {})[id] || null; }

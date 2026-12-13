@@ -9,6 +9,7 @@ var NAV = {
     'survey-redo': function () { state.step = 0; renderStep(); },
     location: function () { renderLocation(); },
     guide: function () { renderGuide(); },
+    feedback: function () { renderFeedback(); },
     result: function () { renderResult(); },
     deck: function () { startDeck(); }, // 질문지를 안 끝냈으면 startDeck이 질문지로 보낸다
     matches: function () { renderMatches(); },
@@ -59,6 +60,7 @@ function renderSide() {
         sideItem('deck', '소개팅 카드', surveyDone() ? '' : '질문지 먼저') +
         sideItem('matches', '내 매칭', state.likes.length || '') +
         sideItem('plan', '첫 30일 플랜', plans || '') +
+        sideItem('feedback', '매칭 만족도 설문') +
         sideItem('location', '내 위치 변경') +
         '<p class="side-title">둘러보기</p>' +
         sideItem('map', '보호소 지도') +

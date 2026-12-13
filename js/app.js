@@ -648,12 +648,12 @@ function renderMatches() {
     app.innerHTML = '<section class="screen"><p class="part">내 매칭</p><h1>만나러 갈 아이 ' + rows.length + '</h1>' +
         (rows.length ? rows.map(function (r) {
             return '<div class="match-item"><h2>' + esc(r.pet.kindName) + ' · ' + (r.pet.age === 0 ? '1살 미만' : r.pet.age + '살') + '</h2>' +
-                matchDetailHtml(r) + surveyBoxHtml(r) + planBoxHtml(r) + '</div>';
+                matchDetailHtml(r) + feedbackLinkHtml(r) + planBoxHtml(r) + '</div>';
         }).join('') : '<p class="q-desc">아직 좋아요를 누른 아이가 없어요.</p>') +
         '<div class="nav"><button type="button" class="btn" id="back">카드로 돌아가기</button></div></section>';
     document.getElementById('back').onclick = function () { if (state.ranked.length) renderDeck(); else startDeck(); };
     fillAfter();
-    loadMine().then(function () { fillInterestBoxes(rows); fillSurveyBoxes(rows); });
+    loadMine().then(function () { fillInterestBoxes(rows); fillFeedbackLinks(); });
 }
 
 // ---------- 시작 ----------
