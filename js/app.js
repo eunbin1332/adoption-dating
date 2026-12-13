@@ -149,16 +149,15 @@ var STEPS = [
         part: '① 준비 확인', title: '함께 사는 사람과 앞으로의 계획',
         fields: [
             readyField('familyOk', { label: '가족 동의와 알레르기', desc: '함께 사는 사람이 모두 동의했고, 동물 알레르기가 없나요?' }),
-            readyField('moving', { label: '1년 안에 이사 계획이 있나요?' })
+            // 어린아이가 있으면 바로 밑에 아이의 알레르기를 함께 묻는다
+            careField('kids'), careField('kidsAllergy'),
+            readyField('moving', { label: '1년 안에 이사 계획이 있나요?' }),
+            careField('petAllowed')
         ]
     },
     {
         part: '① 준비 확인', title: '함께 살면 생기는 일',
-        fields: [careField('kids'), careField('kidsAllergy'), careField('space'), careField('petAllowed')]
-    },
-    {
-        part: '① 준비 확인', title: '솔직하게 답해 주세요',
-        fields: [careField('mess'), careField('smell'), careField('noise'), careField('training')]
+        fields: [careField('space'), careField('mess'), careField('smell'), careField('noise'), careField('training')]
     },
     {
         part: '② 나의 생활', title: '어떤 집에서 지내나요?',
