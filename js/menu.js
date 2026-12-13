@@ -245,13 +245,6 @@ function renderLocation() {
 
 // ---------- 입양 가이드: 처음 입양하는 사람을 위한 준비와 보호소에 물어볼 질문 ----------
 var GUIDE = [
-    ['입양 전에 확인해요', [
-        '가족 모두가 입양에 동의했나요? 알레르기가 있는 사람은 없나요?',
-        '지금 사는 집에서 키워도 되나요? (전세·월세라면 집주인 허락)',
-        '10년 이상 함께할 수 있나요? 이사·취업·결혼 같은 변화가 생겨도요',
-        '혼자 두는 시간이 길 때 돌봐 줄 사람이나 방법이 있나요?',
-        '매달 드는 돈과 갑자기 아플 때 병원비를 낼 수 있나요? (사전 질문지 결과의 첫해 비용 참고)'
-    ]],
     ['보호소에 물어보면 좋은 질문', [
         '건강: 지금 앓는 병이나 치료 중인 것, 접종·중성화 여부, 먹는 약이 있나요?',
         '성격: 사람·아이·다른 동물을 만났을 때 어떻게 행동하나요? 무서워하는 것이 있나요?',
@@ -274,9 +267,9 @@ var GUIDE = [
 ];
 function renderGuide() {
     app.innerHTML = '<section class="screen"><p class="part">입양 가이드</p><h1>처음 입양한다면</h1>' +
-        '<p class="q-desc">입양 전에 스스로 확인할 것과 보호소에 물어보면 좋은 질문을 모았어요. 아이마다 다르니, 보호소가 알려 주는 내용을 가장 먼저 따르세요.</p>' +
+        '<p class="q-desc">보호소에 물어보면 좋은 질문과 첫 만남, 데려오는 날 준비물을 모았어요. 입양 전에 나를 돌아보는 질문은 사전 질문지에 있어요. 아이마다 다르니, 보호소가 알려 주는 내용을 가장 먼저 따르세요.</p>' +
         GUIDE.map(function (g, gi) {
-            return '<h2>' + g[0] + '</h2><ul class="guide-list' + (gi === 1 ? ' ask' : '') + '">' + g[1].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
+            return '<h2>' + g[0] + '</h2><ul class="guide-list' + (gi === 0 ? ' ask' : '') + '">' + g[1].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
         }).join('') +
         '<p class="q-desc">더 궁금한 점은 커뮤니티에 질문으로 남기거나, 매칭 창의 전화하기로 보호소에 직접 물어보세요.</p>' +
         '<div class="row-btns"><button type="button" class="btn ghost" data-nav="community">커뮤니티</button><button type="button" class="btn ghost" data-nav="plan">첫 30일 플랜</button></div></section>';

@@ -278,6 +278,7 @@ function interestSummary(r) {
         parts: r.match.parts.map(function (x) { return { label: x.label, got: x.got, max: x.max }; }),
         readiness: { like: '준비됨', view: '일부 준비 필요', guide: '준비 필요' }[level],
         ready: READY_ITEMS.map(function (it) { return { label: it.label, answer: p[it.key] }; }),
+        care: CARE_ITEMS.map(function (it) { return { label: it.label, answer: p[it.key] }; }),
         life: {
             purpose: p.purpose, house: p.house, awayHours: p.awayHours, walk: WALK_TEXT[p.walk],
             firstTime: p.firstTime ? '처음 키워요' : '키워 본 적 있어요', otherPet: p.otherPet
@@ -421,7 +422,7 @@ function drawShelterInterests(body) {
                 '<p><b>' + esc(i.adopter.name) + '</b> · ' + contact + '</p>' +
                 '<p>매칭 점수 <b>' + esc(s.matchScore) + '점</b> · 준비 확인 <b>' + esc(s.readiness || '') + '</b>' + (s.km === null || s.km === undefined ? '' : ' · 보호소까지 약 ' + s.km + 'km') + '</p>' +
                 '<p class="q-desc">' + esc([l.purpose, l.house, '외출 ' + l.awayHours + '시간', '산책 ' + l.walk, l.firstTime, '함께 사는 동물 ' + l.otherPet].filter(Boolean).join(' · ')) + '</p>' +
-                '<details><summary>준비 확인 답 보기</summary><ul class="fit">' + (s.ready || []).map(function (x) { return '<li>' + esc(x.label) + ': ' + esc(x.answer || '답 없음') + '</li>'; }).join('') + '</ul></details>' +
+                '<details><summary>준비 확인 답 보기</summary><ul class="fit">' + (s.ready || []).concat(s.care || []).map(function (x) { return '<li>' + esc(x.label) + ': ' + esc(x.answer || '답 없음') + '</li>'; }).join('') + '</ul></details>' +
                 (i.message ? '<blockquote>' + esc(i.message) + '</blockquote>' : '') +
                 '<label class="field inline">진행 상태 <select data-id="' + i.id + '"' + (readOnly ? ' disabled' : '') + '>' + Object.keys(STATUS_TEXT).map(function (k) {
                     return '<option value="' + k + '"' + (i.status === k ? ' selected' : '') + '>' + STATUS_TEXT[k] + '</option>';

@@ -340,3 +340,7 @@ details.danger { display: flex; flex-direction: column; gap: 8px; }
 .rules { font-size: 13px; color: var(--sub); }
 .rules summary { cursor: pointer; font-weight: 700; color: var(--text); }
 .rules ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+/* 결과: 입양 전에 한 번 더 생각해 볼 점 */
+.care-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.care-list li { border-left: 4px solid var(--orange); background: #fff6ef; padding: 8px 10px; }
+.care-list b { display: block; color: var(--ink); }
