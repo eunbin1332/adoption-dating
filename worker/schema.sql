@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
     verified INTEGER NOT NULL DEFAULT 0, -- 보호소: 0 확인 대기, 1 승인, -1 거절 (관리자가 대표 전화로 확인)
     verified_at TEXT,
     verify_note TEXT,
+    is_admin INTEGER NOT NULL DEFAULT 0, -- 관리자 표시 (D1 콘솔에서만 켠다, migrate-004)
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

@@ -1,19 +1,22 @@
 // API 검사: 로컬 서버(npx wrangler dev -c worker/wrangler.api.toml --local)에 대고 돌린다
-//   npx wrangler dev -c worker/wrangler.api.toml --local --port 8788 --var ADMIN_EMAILS:admin-test@test.kr
+//   npx wrangler dev -c worker/wrangler.api.toml --local --port 8788
 //   API_URL=http://127.0.0.1:8788 node test/api.test.js
 // 실제 배포 서버에 돌리면 검사용 계정과 글이 남으니 로컬에서만 쓴다.
-// 관리자 검사: 로컬 서버를 --var ADMIN_EMAILS:admin-test@test.kr 로 띄운다 (.dev.vars는 이 wrangler에서 전달되지 않았음)
+// 관리자 검사: 로컬 DB에서 admin-test@test.kr 계정에 is_admin = 1 을 켜 둔다 (가입만으로는 관리자가 될 수 없다)
+// 횟수 제한 때문에 여러 번 돌릴 때는 먼저 로컬 DB에서 DELETE FROM rate_limits 를 실행한다
 var assert = require('assert');
 var BASE = process.env.API_URL || 'http://127.0.0.1:8787';
 var ORIGIN = 'http://127.0.0.1:5500';
 var stamp = Date.now();
 
-var nickSeq = 0;
+var nickSeq = 0, ipSeq = 0;
 function call(method, path, body, token) {
     // 가입할 때 닉네임을 안 적은 검사는 겹치지 않는 닉네임을 붙인다
     if (path === '/api/signup' && body && body.nickname === undefined) body = Object.assign({ nickname: 'n' + (stamp % 1e6) + '_' + (++nickSeq) }, body);
     var headers = { 'Origin': ORIGIN, 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
+    // 로컬 서버에서만: 요청마다 다른 IP로 보여 IP 횟수 제한에 걸리지 않게 한다 (실제 서버에서는 Cloudflare가 이 값을 덮어쓴다)
+    headers['CF-Connecting-IP'] = '10.' + (stamp % 250) + '.' + (++ipSeq % 250) + '.1';
     return fetch(BASE + path, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined })
         .then(function (res) { return res.json().then(function (data) { return { status: res.status, data: data }; }); });
 }
@@ -33,11 +36,11 @@ function call(method, path, body, token) {
     var shelter = s.data.token;
     assert.strictEqual(s.data.user.verified, 0, '보호소는 가입하면 확인 대기');
     var shelterId = s.data.user.id;
-    // 관리자 (ADMIN_EMAILS)
+    // 관리자 (users.is_admin)
     var ad = await call('POST', '/api/signup', { email: 'admin-test@test.kr', password: 'pass1234', name: '관리자' });
     if (ad.status === 409) ad = await call('POST', '/api/login', { email: 'admin-test@test.kr', password: 'pass1234' });
     var admin = ad.data.token;
-    assert.strictEqual(ad.data.user.admin, true, '.dev.vars의 ADMIN_EMAILS로 관리자가 된다');
+    assert.strictEqual(ad.data.user.admin, true, 'is_admin 표시가 켜진 계정만 관리자');
     assert.strictEqual(a.data.user.admin, false);
 
     // 같은 이메일, 짧은 비밀번호, 틀린 비밀번호
@@ -156,6 +159,12 @@ function call(method, path, body, token) {
     // 로그아웃하면 토큰이 더는 통하지 않는다
     await call('POST', '/api/logout', null, adopter);
     assert.strictEqual((await call('GET', '/api/me', null, adopter)).status, 401);
+
+    // 비밀번호 대입 막기: 5번 틀리면 맞는 비밀번호도 잠시 막힌다
+    var lockEmail = 'lock' + stamp + '@test.kr';
+    assert.strictEqual((await call('POST', '/api/signup', { email: lockEmail, password: 'pass1234', name: 'x' })).status, 200);
+    for (var w = 0; w < 5; w++) assert.strictEqual((await call('POST', '/api/login', { email: lockEmail, password: 'wrong' + w + 'xxxx' })).status, 401);
+    assert.strictEqual((await call('POST', '/api/login', { email: lockEmail, password: 'pass1234' })).status, 429, '5번 틀리면 잠금');
 
     console.log('API 검사 모두 통과');
 })().catch(function (e) { console.error(e); process.exit(1); });

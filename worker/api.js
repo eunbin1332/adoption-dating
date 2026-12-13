@@ -71,9 +71,10 @@ function sameHash(a, b) {
     return diff === 0;
 }
 
-// 관리자: 서버 비밀값 ADMIN_EMAILS(쉼표로 구분)에 있는 이메일. 데이터베이스에 따로 저장하지 않는다
-function isAdmin(u, env) {
-    return !!u && String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean).indexOf(u.email) >= 0;
+// 관리자: 계정의 is_admin 표시로만 정한다 (D1 콘솔에서 직접 켠다, 가입으로는 될 수 없다)
+// 예전 이메일 목록(ADMIN_EMAILS) 방식은 목록에 있지만 아직 가입 안 된 이메일로 남이 먼저 가입하면 관리자가 될 수 있었다
+function isAdmin(u) {
+    return !!u && u.is_admin === 1;
 }
 // 닉네임: 2~12자, 한글·영문·숫자·밑줄. 커뮤니티에는 이것만 보인다
 function nicknameOf(v) {
@@ -88,7 +89,7 @@ async function nicknameFree(env, nick, exceptId) {
 function publicUser(u, env) {
     return {
         id: u.id, email: u.email, name: u.name, nickname: u.nickname, role: u.role, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name,
-        verified: u.role === 'shelter' ? u.verified : null, admin: isAdmin(u, env)
+        verified: u.role === 'shelter' ? u.verified : null, admin: isAdmin(u)
     };
 }
 
@@ -116,7 +117,7 @@ async function need(request, env, role) {
 async function shelterUser(request, env, url) {
     const user = await need(request, env);
     const as = url.searchParams.get('as');
-    if (as && isAdmin(user, env)) return Object.assign({}, user, { shelter_key: as, verified: 1, viewOnly: true });
+    if (as && isAdmin(user)) return Object.assign({}, user, { shelter_key: as, verified: 1, viewOnly: true });
     if (user.role !== 'shelter') fail(403, '보호소 계정만 쓸 수 있어요');
     return user;
 }
@@ -384,13 +385,13 @@ async function route(request, env, url) {
     // 관리자: 보호소 계정 확인 (공공데이터의 보호소 대표 전화로 담당자를 확인한 뒤 승인)
     if (path === '/api/admin/shelters' && method === 'GET') {
         const user = await need(request, env);
-        if (!isAdmin(user, env)) fail(403, '관리자만 볼 수 있어요');
+        if (!isAdmin(user)) fail(403, '관리자만 볼 수 있어요');
         return (await env.DB.prepare("SELECT id, email, name, nickname, phone, shelter_key, shelter_name, verified, verified_at, verify_note, created_at FROM users WHERE role = 'shelter' ORDER BY verified ASC, id DESC").all()).results
             .map((u) => ({ id: u.id, email: u.email, name: u.name, nickname: u.nickname, phone: u.phone, shelterKey: u.shelter_key, shelterName: u.shelter_name, verified: u.verified, verifiedAt: u.verified_at, note: u.verify_note, createdAt: u.created_at }));
     }
     if ((m = /^\/api\/admin\/shelters\/(\d+)$/.exec(path)) && method === 'POST') {
         const user = await need(request, env);
-        if (!isAdmin(user, env)) fail(403, '관리자만 할 수 있어요');
+        if (!isAdmin(user)) fail(403, '관리자만 할 수 있어요');
         const to = { approve: 1, reject: -1, reset: 0 }[body.action];
         if (to === undefined) fail(400, '승인, 거절, 대기 중에서 골라 주세요');
         const note = optText(body.note, 200);
