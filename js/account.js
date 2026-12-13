@@ -278,7 +278,7 @@ function interestSummary(r) {
         parts: r.match.parts.map(function (x) { return { label: x.label, got: x.got, max: x.max }; }),
         readiness: { like: '준비됨', view: '일부 준비 필요', guide: '준비 필요' }[level],
         ready: READY_ITEMS.map(function (it) { return { label: it.label, answer: p[it.key] }; }),
-        care: CARE_ITEMS.map(function (it) { return { label: it.label, answer: p[it.key] }; }),
+        care: CARE_ITEMS.filter(function (it) { return careShown(it, p); }).map(function (it) { return { label: it.label, answer: p[it.key] }; }),
         life: {
             purpose: p.purpose, house: p.house, awayHours: p.awayHours, walk: WALK_TEXT[p.walk],
             firstTime: p.firstTime ? '처음 키워요' : '키워 본 적 있어요', otherPet: p.otherPet

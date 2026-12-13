@@ -92,27 +92,40 @@ function readyField(key, extra) {
 // advice: 고른 답(순서)마다 결과 화면에 보여 줄 조언. null이면 따로 말하지 않는다
 var CARE_ITEMS = [
     { key: 'kids', label: '집에 어린아이가 있나요?', options: ['없어요', '초등학생 이상이 있어요', '미취학 아이가 있어요'],
-        advice: [null, '아이에게 동물을 대하는 법(갑자기 안거나 꼬리를 잡지 않기)을 먼저 알려 주세요. 아이의 동물 알레르기도 확인해요.',
-            '어린아이와 동물이 서로 다치지 않게 둘만 두지 않아요. 아이의 동물 알레르기를 병원에서 먼저 확인하고, 아이와 잘 지내는지 보호소에 꼭 물어보세요.'] },
-    { key: 'touch', label: '안고 쓰다듬는 걸 얼마나 하고 싶나요?', options: ['자주 안고 쓰다듬고 싶어요', '아이가 원할 때만 할래요', '보는 것만으로도 좋아요'],
-        advice: ['보호소 아이는 손길을 무서워할 수 있어요. 스킨십을 좋아하는지 보호소에 묻고, 처음에는 아이가 먼저 다가올 때까지 기다려 주세요.', null, null] },
+        advice: [null, '아이에게 동물을 대하는 법(갑자기 안거나 꼬리를 잡지 않기)을 먼저 알려 주세요.',
+            '어린아이와 동물이 서로 다치지 않게 둘만 두지 않아요. 아이와 잘 지내는지 보호소에 꼭 물어보세요.'] },
+    // 어린아이가 있을 때만 묻는다
+    { key: 'kidsAllergy', label: '아이들이 동물 알레르기가 있나요?', when: function (p) { return !!p.kids && p.kids !== '없어요'; },
+        options: ['없어요 (확인했어요)', '아직 모르겠어요', '있어요'],
+        advice: [null, '입양 전에 병원에서 아이의 동물 알레르기를 먼저 확인해 주세요. 데려온 뒤에 알게 되면 다시 보내야 할 수도 있어요.',
+            '알레르기가 있으면 함께 살기 어려울 수 있어요. 의사와 먼저 상담하고, 보호소에도 꼭 알려 주세요.'] },
     { key: 'space', label: '아이만의 공간(잠자리·화장실)을 따로 만들 수 있나요?', options: ['방이나 구석을 따로 내줄 수 있어요', '좁지만 한쪽은 내줄 수 있어요', '따로 내주기 어려워요'],
         advice: [null, null, '조용한 잠자리와 화장실 자리가 있어야 새 집에 적응해요. 입양 전에 자리부터 정해 주세요.'] },
-    { key: 'mess', label: '배변 실수나 토한 것을 치우는 게 많이 힘든가요?', options: ['괜찮아요', '조금 힘들지만 치울 수 있어요', '많이 힘들어요'],
+    { key: 'petAllowed', label: '지금 사는 집에서 반려동물을 키워도 되나요?', desc: '임대 계약이나 아파트 관리 규약에 반려동물 금지인 곳도 있어요.',
+        options: ['키워도 되는 집이에요', '아직 확인 전이에요', '금지인 곳이에요'],
+        advice: [null, '집주인이나 관리사무소에 반려동물을 키워도 되는지 먼저 확인해 주세요.',
+            '반려동물 금지인 집에서는 입양할 수 없어요. 키워도 되는 집으로 옮긴 뒤에 입양해 주세요.'] },
+    { key: 'mess', label: '배변이나 구토를 치우는 데 거리낌이 없나요?', options: ['거리낌 없어요', '조금 꺼려지지만 치울 수 있어요', '많이 꺼려져요'],
         advice: [null, null, '적응하는 동안 배변 실수와 구토는 흔해요(특히 어린 아이와 나이 든 아이). 매일 치울 수 있는지 다시 생각해 보세요.'] },
-    { key: 'smell', label: '집 안 냄새에 예민한가요?', options: ['별로 안 예민해요', '조금 예민해요', '많이 예민해요'],
-        advice: [null, null, '동물과 살면 털과 배변 냄새가 조금은 나요. 매일 환기하고 화장실을 치울 수 있는지 생각해 보세요.'] },
+    { key: 'smell', label: '배변 냄새나 구토 냄새에 예민한가요?', options: ['별로 안 예민해요', '조금 예민해요', '많이 예민해요'],
+        advice: [null, null, '배변과 구토 냄새는 완전히 없앨 수 없어요. 매일 환기하고 화장실을 치울 수 있는지 생각해 보세요.'] },
+    { key: 'noise', label: '아이가 짖거나 울 수 있어요. 그런 소리에 예민한가요?', desc: '방음이 잘 되는 집이면 좋아요.',
+        options: ['괜찮아요', '조금 예민해요', '많이 예민해요'],
+        advice: [null, '짖거나 우는 소리는 새 집에 적응하는 동안 특히 많아요. 이웃에게 들리는지도 미리 생각해 보세요.',
+            '짖거나 우는 소리는 줄일 수는 있어도 없앨 수는 없어요. 방음이 잘 되는 집인지, 조용한 성격의 아이인지 보호소와 이야기해 보세요.'] },
     { key: 'training', label: '1살 미만 어린 아이를 데려온다면, 배변·물기 같은 교육 방법을 아나요?', options: ['알고 있어요', '입양 전에 배울게요', '잘 몰라요', '어린 아이는 생각 없어요'],
         advice: [null, '혼내기보다 칭찬으로 가르치는 기본 교육 방법을 입양 전에 배워 두면 첫 달이 훨씬 편해요.',
             '어린 아이는 배변·물기·짖음 교육이 꼭 필요해요. 칭찬으로 가르치는 방법을 입양 전에 배우고, 보호소에 지금까지 어떻게 가르쳤는지 물어보세요.', null] }
 ];
+function careShown(it, p) { return !it.when || it.when(p); }
 function careField(key) {
     var it = CARE_ITEMS.find(function (x) { return x.key === key; });
-    return { key: key, type: 'single', stack: true, label: it.label, options: it.options };
+    return { key: key, type: 'single', stack: true, label: it.label, desc: it.desc, when: it.when, options: it.options };
 }
 // 결과 화면에 보여 줄 조언 (고른 답에 조언이 있는 것만)
 function careAdvice(p) {
     return CARE_ITEMS.map(function (it) {
+        if (!careShown(it, p)) return null;
         var i = it.options.indexOf(p[it.key]);
         return i >= 0 && it.advice[i] ? { label: it.label, answer: p[it.key], text: it.advice[i] } : null;
     }).filter(Boolean);
@@ -140,11 +153,11 @@ var STEPS = [
     },
     {
         part: '① 준비 확인', title: '함께 살면 생기는 일',
-        fields: [careField('kids'), careField('touch'), careField('space')]
+        fields: [careField('kids'), careField('kidsAllergy'), careField('space'), careField('petAllowed')]
     },
     {
         part: '① 준비 확인', title: '솔직하게 답해 주세요',
-        fields: [careField('mess'), careField('smell'), careField('training')]
+        fields: [careField('mess'), careField('smell'), careField('noise'), careField('training')]
     },
     {
         part: '② 나의 생활', title: '어떤 집에서 지내나요?',
@@ -180,6 +193,7 @@ var STEPS = [
 var DEFAULTS = { awayHours: 6, wantTags: [], loc: DEFAULT_LOC };
 
 function fieldHtml(f) {
+    if (f.when && !f.when(state.profile)) return '';
     var value = state.profile[f.key];
     var head = f.label ? '<p class="q-label">' + esc(f.label) + '</p>' : '';
     if (f.desc) head += '<p class="q-desc">' + esc(f.desc) + '</p>';
@@ -210,6 +224,7 @@ function fieldHtml(f) {
 
 function stepDone(step) {
     return step.fields.every(function (f) {
+        if (f.when && !f.when(state.profile)) return true;
         if (f.type === 'multi') return !f.required || (state.profile[f.key] || []).length > 0;
         if (f.type === 'slider' || f.type === 'location') return true;
         return state.profile[f.key] !== undefined;
@@ -372,7 +387,7 @@ function careHtml(p) {
     return '<h2>입양 전에 한 번 더 생각해 볼 점</h2>' + (list.length ?
         '<p class="q-desc">점수에는 들어가지 않지만, 입양 뒤에 많이 겪는 일이에요. 보호소와 상담할 때도 이야기해 보세요.</p>' +
         '<ul class="care-list">' + list.map(function (c) { return '<li><b>' + esc(c.answer) + '</b> ' + esc(c.text) + '</li>'; }).join('') + '</ul>' :
-        '<p class="q-desc">함께 살면 생기는 일(스킨십, 공간, 배변·구토, 냄새, 어린아이, 교육)에 걱정되는 답이 없어요.</p>');
+        '<p class="q-desc">함께 살면 생기는 일(어린아이, 공간, 집 규칙, 배변·구토, 냄새, 소리, 교육)에 걱정되는 답이 없어요.</p>');
 }
 
 function renderResult() {
