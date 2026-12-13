@@ -7,3 +7,8 @@ compatibility_date = "2026-11-01"
 [placement]
 region = "aws:us-east-1"
 
+# 요청 횟수 제한 기록 (API 서버와 같은 데이터베이스의 rate_limits 표)
+[[d1_databases]]
+binding = "DB"
+database_name = "adoption-dating-db"
+database_id = "771edbb1-9872-448d-bd38-5c15b005be96"

@@ -2,6 +2,10 @@
 // 브라우저에 Gemini 키를 두지 않기 위해, 키는 이 서버의 비밀값(GEMINI_KEY)에만 둔다.
 // 아무 질문이나 받지 않도록 공고 항목만 받아서, 사이트와 같은 aiPrompt로 질문을 직접 만든다.
 import ai from '../js/ai.js';
+import { hit, clientIp, TooMany } from './limit.js';
+
+// 한 IP가 10분에 AI 소개를 받을 수 있는 횟수 (Gemini 사용량을 다 써 버리지 못하게)
+const AI_LIMIT = [40, 600];
 
 const ALLOWED = ['https://eunbin1332.github.io', 'http://127.0.0.1:5500'];
 // 가끔 응답 없이 오래 걸리는 경우가 있어, 모델마다 8초만 기다리고 빠른 모델을 한 번 더 시도한다
@@ -73,10 +77,14 @@ export default {
 
         let body;
         try { body = await request.json(); } catch (e) { return reply({ error: '형식 오류' }, 400, origin); }
+        try { await hit(env, 'ai:' + clientIp(request), AI_LIMIT[0], AI_LIMIT[1]); } catch (e) {
+            if (e instanceof TooMany) return reply({ error: e.message }, 429, origin);
+            throw e;
+        }
         const why = [];
         const text = await askGemini(ai.aiPrompt(petFrom(body)), env.GEMINI_KEY, why);
-        // 실패 이유(상태 코드와 짧은 메시지)만 돌려준다. 키는 들어가지 않는다
-        if (!text) return reply({ error: 'AI 응답 실패', why: why }, 502, origin);
+        // 실패 이유는 서버 기록에만 남기고, 화면에는 실패했다는 것만 알린다
+        if (!text) { console.error('AI 실패', why.join(' | ')); return reply({ error: 'AI 응답 실패' }, 502, origin); }
         return reply({ text: text }, 200, origin);
     }
 };

@@ -2,12 +2,23 @@
 // 회원가입·로그인, 입양 관심(보호소가 입양 희망자를 봄), 성격 궁금해요, 보호소 성격 메모, 커뮤니티, 만족도.
 // 표 구조는 schema.sql. 비밀번호는 PBKDF2로 해시해서 저장하고, 로그인 토큰은 해시만 저장한다.
 
+import { hit, check, clear, clientIp, TooMany } from './limit.js';
+
 const ALLOWED = ['https://eunbin1332.github.io', 'http://127.0.0.1:5500'];
 const SESSION_DAYS = 30;
 const PBKDF2_ROUNDS = 100000;
 const STATUSES = ['new', 'contacted', 'visited', 'adopted', 'closed'];
 const STAGES = ['contacted', 'visited', 'adopted', 'gave_up'];
 const KINDS = ['review', 'question', 'free'];
+// 횟수 제한 [최대 횟수, 시간(초)]
+const LIMITS = {
+    loginEmail: [5, 900],       // 한 계정에 비밀번호 5번 틀리면 15분 잠금
+    loginIp: [20, 900],         // 한 IP에서 20번 틀리면 15분 잠금 (여러 계정 돌려 보기 막기)
+    signup: [5, 3600],          // 한 IP에서 한 시간에 가입 5번
+    curious: [30, 600],         // 성격 궁금해요: 한 IP에서 10분에 30번
+    write: [20, 600],           // 글·댓글: 한 계정이 10분에 20번
+    send: [30, 600]             // 입양 관심·만족도·성격 메모: 한 계정이 10분에 30번
+};
 
 // ---------- 응답 ----------
 function cors(origin) {
@@ -115,7 +126,8 @@ function needVerified(user) {
 }
 
 // ---------- 회원 ----------
-async function signup(body, env) {
+async function signup(body, env, ip) {
+    await hit(env, 'signup:' + ip, LIMITS.signup[0], LIMITS.signup[1]);
     const email = text(body.email, '이메일', 3, 120).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, '이메일 형식을 확인해 주세요');
     const password = typeof body.password === 'string' ? body.password : '';
@@ -140,13 +152,20 @@ async function signup(body, env) {
     return { token: await newSession(env, user.id), user: publicUser(user, env) };
 }
 
-async function login(body, env) {
+async function login(body, env, ip) {
     const email = text(body.email, '이메일', 3, 120).toLowerCase();
+    await check(env, 'login-email:' + email, LIMITS.loginEmail[0]);
+    await check(env, 'login-ip:' + ip, LIMITS.loginIp[0]);
     const password = typeof body.password === 'string' ? body.password : '';
     const user = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
     // 계정이 없어도 같은 시간만큼 계산해서, 응답 시간으로 가입 여부를 알 수 없게 한다
     const hash = await hashPassword(password, user ? user.pw_salt : 'no-such-user');
-    if (!user || !sameHash(hash, user.pw_hash)) fail(401, '이메일이나 비밀번호가 맞지 않아요');
+    if (!user || !sameHash(hash, user.pw_hash)) {
+        await hit(env, 'login-email:' + email, 1e9, LIMITS.loginEmail[1]);
+        await hit(env, 'login-ip:' + ip, 1e9, LIMITS.loginIp[1]);
+        fail(401, '이메일이나 비밀번호가 맞지 않아요');
+    }
+    await clear(env, 'login-email:' + email);
     return { token: await newSession(env, user.id), user: publicUser(user, env) };
 }
 
@@ -258,9 +277,12 @@ async function route(request, env, url) {
         if (!body || typeof body !== 'object') fail(400, '형식 오류');
     }
     let m;
+    const ip = clientIp(request);
+    // 글·관심 같은 쓰기는 계정마다 센다
+    const limited = async (role, kind) => { const u = await need(request, env, role); await hit(env, kind + ':' + u.id, LIMITS[kind][0], LIMITS[kind][1]); return u; };
 
-    if (path === '/api/signup' && method === 'POST') return signup(body, env);
-    if (path === '/api/login' && method === 'POST') return login(body, env);
+    if (path === '/api/signup' && method === 'POST') return signup(body, env, ip);
+    if (path === '/api/login' && method === 'POST') return login(body, env, ip);
     if (path === '/api/logout' && method === 'POST') {
         const auth = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('Authorization') || '');
         if (auth) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(auth[1])).run();
@@ -280,9 +302,10 @@ async function route(request, env, url) {
     // 회원탈퇴: 비밀번호를 한 번 더 확인하고, 계정과 그 계정이 남긴 것(입양 관심·글·댓글·만족도·성격 메모·로그인)을 모두 지운다
     if (path === '/api/me' && method === 'DELETE') {
         const user = await need(request, env);
+        await check(env, 'login-email:' + user.email, LIMITS.loginEmail[0]);
         const hash = await hashPassword(typeof body.password === 'string' ? body.password : '', user.pw_salt);
         // 401은 '로그인이 풀림'으로 쓰이므로, 비밀번호 확인 실패는 400으로 알린다
-        if (!sameHash(hash, user.pw_hash)) fail(400, '비밀번호가 맞지 않아요');
+        if (!sameHash(hash, user.pw_hash)) { await hit(env, 'login-email:' + user.email, 1e9, LIMITS.loginEmail[1]); fail(400, '비밀번호가 맞지 않아요'); }
         await env.DB.batch([
             env.DB.prepare('DELETE FROM notes WHERE user_id = ?').bind(user.id),
             env.DB.prepare('DELETE FROM comments WHERE user_id = ?').bind(user.id),
@@ -297,7 +320,7 @@ async function route(request, env, url) {
     }
 
     // 입양 희망자
-    if (path === '/api/interests' && method === 'POST') return sendInterest(body, await need(request, env, 'adopter'), env);
+    if (path === '/api/interests' && method === 'POST') return sendInterest(body, await limited('adopter', 'send'), env);
     if (path === '/api/interests/mine' && method === 'GET') {
         const user = await need(request, env, 'adopter');
         return (await env.DB.prepare('SELECT * FROM interests WHERE user_id = ? ORDER BY id DESC').bind(user.id).all()).results.map((r) => interestRow(r, false));
@@ -336,11 +359,13 @@ async function route(request, env, url) {
     if ((m = /^\/api\/shelter\/notes\/([^/]{1,40})$/.exec(path)) && method === 'PUT') {
         const user = await shelterUser(request, env, url);
         if (user.viewOnly) fail(403, '관리자 보기에서는 바꿀 수 없어요');
+        await hit(env, 'send:' + user.id, LIMITS.send[0], LIMITS.send[1]);
         return putNote(decodeURIComponent(m[1]), body, user, env);
     }
 
     // 누구나: 성격 궁금해요 요청, 보호소 성격 메모 읽기
     if (path === '/api/curious' && method === 'POST') {
+        await hit(env, 'curious:' + ip, LIMITS.curious[0], LIMITS.curious[1]);
         const clientId = text(body.clientId, 'clientId', 8, 64);
         await env.DB.prepare('INSERT OR IGNORE INTO curious (animal_id, shelter_key, client_id, animal) VALUES (?, ?, ?, ?)')
             .bind(text(body.animalId, '공고', 1, 40), text(body.shelterKey, '보호소', 1, 80), clientId, jsonText(body.animal, 2000)).run();
@@ -378,7 +403,7 @@ async function route(request, env, url) {
     // 커뮤니티
     if (path === '/api/posts' && method === 'GET') return listPosts(url, env);
     if (path === '/api/posts' && method === 'POST') {
-        const user = await need(request, env);
+        const user = await limited(null, 'write');
         if (KINDS.indexOf(body.kind) < 0) fail(400, '글 종류를 골라 주세요');
         const res = await env.DB.prepare('INSERT INTO posts (user_id, kind, title, body) VALUES (?, ?, ?, ?)')
             .bind(user.id, body.kind, text(body.title, '제목', 1, 80), text(body.body, '내용', 1, 3000)).run();
@@ -392,7 +417,7 @@ async function route(request, env, url) {
         return { ok: true };
     }
     if ((m = /^\/api\/posts\/(\d+)\/comments$/.exec(path)) && method === 'POST') {
-        const user = await need(request, env);
+        const user = await limited(null, 'write');
         const post = await env.DB.prepare('SELECT id FROM posts WHERE id = ?').bind(+m[1]).first();
         if (!post) fail(404, '글이 없어요');
         await env.DB.prepare('INSERT INTO comments (post_id, user_id, body) VALUES (?, ?, ?)').bind(+m[1], user.id, text(body.body, '댓글', 1, 1000)).run();
@@ -406,7 +431,7 @@ async function route(request, env, url) {
     }
 
     // 만족도
-    if (path === '/api/surveys' && method === 'POST') return saveSurvey(body, await need(request, env, 'adopter'), env);
+    if (path === '/api/surveys' && method === 'POST') return saveSurvey(body, await limited('adopter', 'send'), env);
     if (path === '/api/surveys/mine' && method === 'GET') {
         const user = await need(request, env, 'adopter');
         return (await env.DB.prepare('SELECT animal_id, stage, satisfaction, match_score, off_item, comment, created_at FROM surveys WHERE user_id = ?').bind(user.id).all()).results
@@ -427,7 +452,7 @@ export default {
             const out = await route(request, env, new URL(request.url));
             return new Response(JSON.stringify(out), { status: 200, headers: headers });
         } catch (e) {
-            const status = e instanceof HttpError ? e.status : 500;
+            const status = e instanceof HttpError || e instanceof TooMany ? e.status : 500;
             if (status === 500) console.error(e && e.stack || e);
             return new Response(JSON.stringify({ error: status === 500 ? '서버 오류가 났어요' : e.message }), { status: status, headers: headers });
         }

@@ -98,3 +98,10 @@ CREATE INDEX IF NOT EXISTS idx_curious_shelter ON curious(shelter_key);
 CREATE INDEX IF NOT EXISTS idx_posts_kind ON posts(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_nickname ON users (nickname COLLATE NOCASE);
+
+-- 요청 횟수 제한: 같은 IP(또는 이메일·계정)가 정해진 시간 안에 보낸 횟수
+CREATE TABLE IF NOT EXISTS rate_limits (
+    key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    reset_at INTEGER NOT NULL
+);
