@@ -126,6 +126,7 @@ function careField(key) {
 function careAdvice(p) {
     return CARE_ITEMS.map(function (it) {
         if (!careShown(it, p)) return null;
+        if (careBlocks(p).some(function (c) { return c.key === it.key; })) return null;
         var i = it.options.indexOf(p[it.key]);
         return i >= 0 && it.advice[i] ? { label: it.label, answer: p[it.key], text: it.advice[i] } : null;
     }).filter(Boolean);
@@ -366,10 +367,10 @@ function useMyLocation() {
 // ---------- 결과 ----------
 // 준비가 덜 된 이유: 점수를 많이 잃은 항목부터 (점수 자체는 화면에 보여 주지 않는다)
 function notReadyReasons(p) {
-    return readinessBreakdown(p)
+    return careBlocks(p).concat(readinessBreakdown(p)
         .filter(function (r) { return r.points < r.item.max; })
         .sort(function (a, b) { return (b.item.max - b.points) - (a.item.max - a.points); })
-        .map(function (r) { return r.item; });
+        .map(function (r) { return r.item; }));
 }
 
 // 준비도 점수 80점부터 좋아요, 50점부터 카드 구경 (점수 계산은 match.js)
@@ -385,7 +386,7 @@ var LEVEL_TEXT = {
 function careHtml(p) {
     var list = careAdvice(p);
     return '<h2>입양 전에 한 번 더 생각해 볼 점</h2>' + (list.length ?
-        '<p class="q-desc">점수에는 들어가지 않지만, 입양 뒤에 많이 겪는 일이에요. 보호소와 상담할 때도 이야기해 보세요.</p>' +
+        '<p class="q-desc">입양 뒤에 많이 겪는 일이에요. 막지는 않지만 보호소와 상담할 때 꼭 이야기해 보세요.</p>' +
         '<ul class="care-list">' + list.map(function (c) { return '<li><b>' + esc(c.answer) + '</b> ' + esc(c.text) + '</li>'; }).join('') + '</ul>' :
         '<p class="q-desc">함께 살면 생기는 일(어린아이, 공간, 집 규칙, 배변·구토, 냄새, 소리, 교육)에 걱정되는 답이 없어요.</p>');
 }

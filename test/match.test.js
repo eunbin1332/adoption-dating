@@ -98,6 +98,12 @@ assert.strictEqual(m.readinessLevel(noAllergyCheck), 'view');
 assert.strictEqual(m.readinessLevel(pick({ costMonth: '어려워요' })), 'view', '매달 비용이 어려우면 좋아요 불가');
 assert.strictEqual(m.readinessLevel(pick({ costInit: '지원금을 받으면 낼 수 있어요' })), 'like', '92점, 필수 조건 충족');
 assert.strictEqual(m.readinessLevel(pick({ costMonth: '어려워요', familyOk: '아직 동의 전이에요', moving: '아직 몰라요' })), 'guide');
+// 함께 살면 생기는 일의 필수 조건: 100점이어도 반려동물 금지 집이거나 아이 알레르기가 있으면 좋아요 불가
+assert.strictEqual(m.readinessLevel(pick({ petAllowed: '금지인 곳이에요' })), 'view', '반려동물 금지 집');
+assert.strictEqual(m.readinessLevel(pick({ petAllowed: '아직 확인 전이에요' })), 'like', '확인 전은 조언만');
+assert.strictEqual(m.readinessLevel(pick({ kids: '미취학 아이가 있어요', kidsAllergy: '있어요' })), 'view', '아이 알레르기');
+assert.strictEqual(m.readinessLevel(pick({ kids: '없어요', kidsAllergy: '있어요' })), 'like', '아이가 없으면 알레르기 답은 보지 않음');
+assert.deepStrictEqual(m.careBlocks(pick({ petAllowed: '금지인 곳이에요', kids: '초등학생 이상이 있어요', kidsAllergy: '있어요' })).map(function (c) { return c.key; }), ['petAllowed', 'kidsAllergy']);
 
 // 첫해 비용: 개 = 첫 진료(초진+혈액+종합백신) + 용품 10~20만 + (매달 9.4만 + 병원비 4.1만) x 12 - 지원금 최대 15만
 var dog = m.costEstimate('개');

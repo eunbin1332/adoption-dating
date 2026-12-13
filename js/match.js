@@ -88,11 +88,23 @@ function readinessScore(p) {
     return readinessBreakdown(p).reduce(function (s, r) { return s + r.points; }, 0);
 }
 
-// 점수가 80점을 넘어도 필수 조건(가족 동의 완료, 매달 비용 빠듯 이상)을 못 채우면 좋아요는 열리지 않는다
+// 함께 살면 생기는 일 중 입양 자체가 안 되는 답: 점수와 상관없이 해결할 때까지 좋아요를 막는다
+// (나머지 문항은 점수에도 조건에도 넣지 않고 결과 조언과 보호소 전달에만 쓴다)
+var CARE_MUST = [
+    { key: 'petAllowed', bad: '금지인 곳이에요', label: '반려동물 허용 집',
+        tip: '반려동물 금지인 집에서는 입양할 수 없어요. 키워도 되는 집인지 먼저 해결한 뒤 질문지를 다시 해 주세요.' },
+    { key: 'kidsAllergy', bad: '있어요', label: '아이 알레르기 확인', when: function (p) { return !!p.kids && p.kids !== '없어요'; },
+        tip: '아이에게 동물 알레르기가 있으면 먼저 의사와 상담해 주세요. 함께 살아도 된다는 확인을 받은 뒤 다시 답해 주세요.' }
+];
+function careBlocks(p) {
+    return CARE_MUST.filter(function (c) { return (!c.when || c.when(p)) && p[c.key] === c.bad; });
+}
+
+// 점수가 80점을 넘어도 필수 조건(가족 동의 완료, 매달 비용 빠듯 이상, 반려동물 허용 집, 아이 알레르기 없음)을 못 채우면 좋아요는 열리지 않는다
 function readinessLevel(p) {
     var rows = readinessBreakdown(p);
     var s = rows.reduce(function (sum, r) { return sum + r.points; }, 0);
-    var mustOk = rows.every(function (r) { return !r.short; });
+    var mustOk = rows.every(function (r) { return !r.short; }) && careBlocks(p).length === 0;
     if (s >= READY_LIKE && mustOk) return 'like';
     return s >= READY_VIEW ? 'view' : 'guide';
 }
@@ -327,5 +339,5 @@ function introOf(pet) {
 }
 
 if (typeof module !== 'undefined') {
-    module.exports = { TRAIT_WORDS: TRAIT_WORDS, HEALTH_WORDS: HEALTH_WORDS, hasTag: hasTag, contains: contains, normalizeAnimal: normalizeAnimal, matchPet: matchPet, rankPets: rankPets, distanceKm: distanceKm, costNotes: costNotes, costEstimate: costEstimate, READY_ITEMS: READY_ITEMS, readinessBreakdown: readinessBreakdown, readinessScore: readinessScore, readinessLevel: readinessLevel, introOf: introOf, daysLeft: daysLeft };
+    module.exports = { TRAIT_WORDS: TRAIT_WORDS, HEALTH_WORDS: HEALTH_WORDS, hasTag: hasTag, contains: contains, normalizeAnimal: normalizeAnimal, matchPet: matchPet, rankPets: rankPets, distanceKm: distanceKm, costNotes: costNotes, costEstimate: costEstimate, READY_ITEMS: READY_ITEMS, CARE_MUST: CARE_MUST, careBlocks: careBlocks, readinessBreakdown: readinessBreakdown, readinessScore: readinessScore, readinessLevel: readinessLevel, introOf: introOf, daysLeft: daysLeft };
 }
